@@ -257,6 +257,42 @@ openshell policy list "$SANDBOX"
 
 Network rules are deliberately scoped. Do not expand GitHub access, allow unrestricted outbound networking, or relax Landlock simply to get a dependency download to work. Review and authorize specific missing endpoints/binaries. Use **openshell logs "$SANDBOX"** to investigate policy denials.
 
+### OMP Codex client-version discovery
+
+OMP's own release version is separate from the Codex client version it reports to OpenAI. In OMP 19.6.1, automatic discovery reads `https://registry.npmjs.org/@openai/codex/latest`; if discovery or cache persistence fails, OMP can fall back to an older bundled client version and miss newer Codex models.
+
+The base policy grants `/usr/local/bin/omp` only a GET request to that exact npm metadata path. The existing Node.js npm rule is unchanged. No package publishing, additional npm paths for OMP, or fixed `PI_AI_CODEX_CLIENT_VERSION` override is needed by this rule. See [OMP version discovery (19.6.1)](https://github.com/can1357/oh-my-pi/blob/v19.6.1/packages/catalog/src/wire/codex-version.ts).
+
+For an existing sandbox, update your host checkout with `git pull --ff-only`, select the intended sandbox using `openshell sandbox list`, and review its current base policy against the checked-in policy (preserve any other approved local changes). Then apply the reviewed base policy using the host commands above. A network-only change does not require an image rebuild.
+
+In a fresh sandbox shell, remove any temporary client-version override (including any export previously added to shell startup files) and launch OMP:
+
+~~~bash
+unset PI_AI_CODEX_CLIENT_VERSION
+omp
+~~~
+
+Allow the background version lookup to complete in the running OMP process, then exit OMP normally. For the default OMP profile, check the cache record without reading authentication files:
+
+~~~bash
+for cache in "$HOME/.omp/agent/codex-client-version.json" \
+    "${XDG_CACHE_HOME:-$HOME/.cache}/omp/codex-client-version.json"; do
+  if [ -f "$cache" ]; then
+    printf '%s\n' "$cache"
+    cat "$cache"
+  fi
+done
+~~~
+
+OMP 19.6.1 keeps the resolved version for the life of a process and attempts background refresh when the record is absent or more than six hours old. The default non-XDG record is under the persistent OMP volume; an explicitly migrated XDG cache must also be writable. Check the record's version and `checkedAt` timestamp, then start a new OMP process to refresh and list the subscription catalog:
+
+~~~bash
+omp models refresh openai-codex
+omp models openai-codex
+~~~
+
+Success means a current cache record is written automatically with no version override, and models available to the signed-in Codex account are discovered. Model availability still depends on the account and backend. If the record is missing or stale, inspect `openshell logs "$SANDBOX"` on the host for npm request denials, and check the actual executable path (`readlink -f "$(command -v omp)"`) and cache directory permissions inside the sandbox. Do not widen npm access or relax filesystem policy blindly. This procedure requires validation on the actual running gateway.
+
 ## 9. Optional: sandbox-local PostgreSQL 18 development database
 
 The checked-in Dockerfile already installs **postgresql-18** and **postgresql-client-18** from the PostgreSQL Global Development Group's Ubuntu 24.04 (**noble-pgdg**) repository, verifies its signing key, disables automatic cluster creation, and adds `/usr/lib/postgresql/18/bin` to **PATH**. It does **not** initialize or start a database. These commands use a disposable cluster inside the sandbox.
