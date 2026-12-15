@@ -61,12 +61,12 @@ class SandboxTests(unittest.TestCase):
             policy = sandbox.read_yaml(sandbox.ROOT / path)["network_policies"]
             self.assertEqual(policy["codex_auth"]["endpoints"][0]["host"], "auth.openai.com")
             self.assertEqual(policy["codex_models"]["endpoints"][0]["host"], "chatgpt.com")
-            self.assertEqual(policy["anthropic_oauth_refresh"]["endpoints"], [{
-                "host": "platform.claude.com", "port": 443, "protocol": "rest",
-                "enforcement": "enforce", "rules": [{"allow": {"method": "POST", "path": "/v1/oauth/token"}}],
-            }])
+            self.assertNotIn("anthropic_oauth_refresh", policy)
+            self.assertFalse(any(
+                endpoint.get("host") == "platform.claude.com"
+                for rule in policy.values() for endpoint in rule["endpoints"]
+            ))
             self.assertNotIn("kilo", str(policy).lower())
-            self.assertEqual(policy["anthropic_oauth_refresh"]["binaries"], [{"path": "/usr/local/bin/omp"}])
         self.assertNotIn("@kilocode", (sandbox.ROOT / "Dockerfile").read_text())
 
     def test_security_testing_profile_is_offline(self):
