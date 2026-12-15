@@ -16,6 +16,13 @@ filesystem_policy:
 landlock:
   compatibility: best_effort
 network_policies:
+  allow_api_anthropic_com_443:
+    name: allow_api_anthropic_com_443
+    endpoints:
+      - host: api.anthropic.com
+        port: 443
+    binaries:
+      - path: /usr/local/bin/omp
   cloudflare_docs:
     name: cloudflare_docs
     endpoints:

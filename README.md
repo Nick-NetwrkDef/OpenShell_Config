@@ -1,17 +1,19 @@
-# OpenShell AI Coding Sandbox
+# OpenShell AI Coding Sandboxes
 
-Set up an AI coding sandbox on a Linux workstation with NVIDIA OpenShell. The image includes coding agents, build tools, and PostgreSQL 18.7 for disposable integration tests. The base policy specifies which repositories and services the agents can reach.
+Create profile-driven AI coding sandboxes on a Linux workstation with NVIDIA OpenShell. The default NetworkWatch profile retains its original image tooling, storage and GitHub provider. The exploratory profile provides the shared coding tools without project credentials, PostgreSQL, AWS CLI or persistent volumes.
 
 ## Files and responsibilities
 
 | File | Purpose |
 | --- | --- |
-| [create-sandbox.sh](create-sandbox.sh) | Host setup for steps 1–4. Prompts for the sandbox number and prints the manual step 5 command. |
-| [Dockerfile](Dockerfile) | Ubuntu 24.04 image with Node.js 22, coding agent CLIs, PostgreSQL 18.7 binaries, Python, Git, AWS CLI, and non-root agent user |
+| [create-sandbox.sh](create-sandbox.sh) / [scripts/sandbox.py](scripts/sandbox.py) | Host entry point and validated profile-driven creation engine. |
+| [profiles/](profiles/) | Profile definitions for naming, image target, workspace, resources, provider, policy and volumes. |
+| [policies/exploratory.yaml](policies/exploratory.yaml) | Separate exploratory policy without GitHub access. |
+| [Dockerfile](Dockerfile) | Shared Ubuntu 24.04 tooling, exploratory and development targets, and the default NetworkWatch target with PostgreSQL 18.7 and AWS CLI. |
 | [policy-v7.yaml](policy-v7.yaml) | Current checked-in base OpenShell policy; scoped GitHub, npm, Python, model, and documentation endpoints |
 | [npm_registry_policy.txt](npm_registry_policy.txt) | Historical example commands for adjusting npm network access; uses the sandbox selected on the host |
 
-**Current image status:** The checked-in Dockerfile installs PostgreSQL 18.7 server/client binaries, but disables automatic cluster creation. A sandbox built from this image can initialize a *separate, disposable* development database; PostgreSQL is not automatically initialized or started. Existing sandboxes must be recreated from the updated image to receive these binaries.
+**NetworkWatch image status:** The default Dockerfile target installs PostgreSQL 18.7 server/client binaries, but disables automatic cluster creation. A sandbox built from this image can initialize a *separate, disposable* development database; PostgreSQL is not automatically initialized or started. Existing sandboxes must be recreated from the updated image to receive these binaries.
 
 ### Security boundaries
 
@@ -20,7 +22,7 @@ Set up an AI coding sandbox on a Linux workstation with NVIDIA OpenShell. The im
 - Keep production credentials, signing secrets, and real client data out of this repository and out of the sandbox development database.
 - Changes to this repository's Dockerfile or policy affect **newly built/recreated** sandboxes (policy changes can also be applied to a running sandbox with the CLI). Do not mistake a repository edit for a deployed configuration.
 
-## Create the next sandbox
+## Create a sandbox
 
 Run these commands on the Linux host that runs your OpenShell gateway and Docker daemon. For a first checkout:
 
@@ -31,13 +33,39 @@ cd OpenShell_Config
 
 If you already have a checkout, open it in its current location and run `git pull --ff-only`. If its remote URL is outdated, update it first with `git remote set-url origin https://github.com/Nick-NetwrkDef/OpenShell_Config.git`.
 
-From the checkout, run:
+From the checkout, ensure host Python 3.9+ and PyYAML are installed (Ubuntu/Debian):
+
+~~~bash
+sudo apt-get install python3-yaml
+~~~
+
+List profiles or preview the full command plan without contacting Docker or OpenShell:
+
+~~~bash
+./create-sandbox.sh --list-profiles
+./create-sandbox.sh --profile networkwatch --number 10 --dry-run
+./create-sandbox.sh --profile exploratory --name python-lab --dry-run
+~~~
+
+Create a NetworkWatch sandbox using the existing interactive workflow:
 
 ~~~bash
 ./create-sandbox.sh
 ~~~
 
-Enter the next sandbox number, for example **9**. The script performs steps 1–4, then prints the full sandbox name and the commands for step 5. Enter the sandbox and initialize your project manually when you are ready.
+Enter the next sandbox number, for example **9**. The script performs steps 1–4, then prints the full sandbox name and the commands for step 5. You can also pass `--profile networkwatch --number 9` directly.
+
+For a general-purpose environment:
+
+~~~bash
+./create-sandbox.sh --profile exploratory --name python-lab
+# Optional resource overrides:
+./create-sandbox.sh --profile exploratory --name ai-lab --cpu 4 --memory 8Gi
+~~~
+
+Exploratory sandboxes have no attached GitHub provider, no named volumes, and no GitHub network rules. Their workspace is `/sandbox/workspace`; save/export any important files before deleting the sandbox. They can coexist with NetworkWatch without taking its volumes. See [creating profiles](docs/creating-profiles.md) to configure additional projects.
+
+The numbered guide below describes the existing **NetworkWatch** workflow; exploratory sandboxes skip the GitHub attachment, clone, named-volume, and PostgreSQL setup instructions.
 
 ## 1. Host prerequisites
 
@@ -46,7 +74,7 @@ Run the setup as your normal user on the Linux host.
 - Docker Engine and a working OpenShell gateway, with the OpenShell CLI installed.
 - Git to clone the public OpenShell_Config repository over HTTPS. The separate project checkout in step 5 uses the attached GitHub provider.
 - SSH/SFTP and SSHFS on the host if you use the optional VS Code workflow in step 7.
-- A GitHub credential provider configured in the active workspace. Its name must match the `provider` value at the top of [create-sandbox.sh](create-sandbox.sh#L7).
+- For NetworkWatch, a GitHub credential provider configured in the active workspace. Its name must match the `provider` value in [profiles/networkwatch.yaml](profiles/networkwatch.yaml).
 - If using named Docker volumes through **--driver-config-json**, the gateway/driver must permit that driver configuration and admit those volumes. Some OpenShell versions require explicit operator authorization/labels. Do not bypass resource admission.
 
 ~~~bash
@@ -61,7 +89,7 @@ Use the host checkout from the instructions above. Review the Dockerfile and pol
 
 ## 2. Build a new sandbox image (host)
 
-The script builds the checked-in Dockerfile, then starts a temporary container to verify the agent user, both coding agent CLIs, Node.js, Python, Git, and PostgreSQL. The build uses the local image tag defined at the top of the script. For manual setup, use the same tag and commands. [Image settings](create-sandbox.sh#L5-L8) · [Build and version checks](create-sandbox.sh#L46-L49)
+The script builds the checked-in Dockerfile, then starts a temporary container to verify the agent user, both coding agent CLIs, Node.js, Python, Git, and PostgreSQL. The build uses the local image tag defined at the top of the script. For manual setup, use the same tag and commands. [Profile settings](profiles/networkwatch.yaml) · [Creation engine](scripts/sandbox.py)
 
 Rebuild and recreate the sandbox to pick up package changes. Some upstream packages and installers can change between builds. Record the image digest if you need to reproduce a particular environment.
 
@@ -69,13 +97,13 @@ Rebuild and recreate the sandbox to pick up package changes. Some upstream packa
 
 The script creates a detached sandbox with 3 CPUs, 6 GiB of memory, and the checked-in base policy. Three named Docker volumes persist agent data, configuration, and session history across sandbox generations. Run only one sandbox at a time with these writable volumes. If a previous sandbox is using one, setup reports the container name and exits. Save your work and stop that sandbox before retrying.
 
-For manual setup, use the same image, sandbox naming pattern, and volume names defined at the top of the script. The creation command lists the exact mount targets, environment variables, and workspace labels. [Setup values](create-sandbox.sh#L5-L19) · [Volume checks](create-sandbox.sh#L34-L44) · [Volume and sandbox creation commands](create-sandbox.sh#L51-L84)
+For manual setup, use the same image, sandbox naming pattern, and volume names defined at the top of the script. The creation command lists the exact mount targets, environment variables, and workspace labels. [Setup values](profiles/networkwatch.yaml) · [Creation engine](scripts/sandbox.py)
 
 The gateway must admit the named volumes and be able to resolve the image tag. A remote gateway needs access to the image through an authorized registry.
 
 ## 4. Attach the GitHub provider (host)
 
-Setup attaches the configured provider and waits for it to take effect. If the sandbox was created and attachment failed, resume here. Use the sandbox name from `openshell sandbox list` and the provider name configured in the setup script.
+Setup attaches the configured provider and waits for it to take effect. If the sandbox was created and attachment failed, resume here. Use the sandbox name from `openshell sandbox list` and the provider name configured in the selected profile.
 
 ~~~bash
 read -r -p 'Sandbox name: ' SANDBOX
@@ -102,7 +130,7 @@ read -r -p 'Sandbox name: ' SANDBOX
 openshell sandbox exec -n "$SANDBOX" --tty -- /bin/bash -l
 ~~~
 
-Inside the sandbox, locate the workspace and inspect the environment. The parent directory of `$XDG_CONFIG_HOME` is the workspace. Check that the agent user can write to the three mount targets in the [creation command](create-sandbox.sh#L71-L79).
+Inside the sandbox, locate the workspace and inspect the environment. The parent directory of `$XDG_CONFIG_HOME` is the workspace. Check that the agent user can write to the three mount targets in the [NetworkWatch profile](profiles/networkwatch.yaml).
 
 ~~~bash
 id
@@ -134,7 +162,7 @@ git fetch origin
 git status --short --branch
 ~~~
 
-Launch your coding agent from the project checkout or feature worktree where you want to edit files. On subsequent sandboxes, use the same CLI command. The creation script mounts the same named volume at `$HOME/.omp`, so the agent that uses this directory picks up its saved default profile at `$HOME/.omp/agent` automatically. Leave `PI_CODING_AGENT_DIR` unset for this workflow.
+Launch your coding agent from the project checkout or feature worktree where you want to edit files. On subsequent sandboxes, use the same CLI command. The creation engine preserves the existing mount at `/sandbox/NetworkWatch/.omp`. Verify the actual sandbox process HOME and OMP config path point to that volume before relying on restored sessions; the image sets HOME to `/home/agent` and the gateway may resolve it differently at runtime. Leave `PI_CODING_AGENT_DIR` unset until the effective configuration has been checked.
 
 If Git authentication fails, verify provider readiness, a fresh process, the credential helper, and the exact allowed repository endpoint. Avoid logging token values.
 
@@ -256,6 +284,20 @@ openshell policy list "$SANDBOX"
 ~~~
 
 Network rules are deliberately scoped. Do not expand GitHub access, allow unrestricted outbound networking, or relax Landlock simply to get a dependency download to work. Review and authorize specific missing endpoints/binaries. Use **openshell logs "$SANDBOX"** to investigate policy denials.
+
+### OMP Anthropic API access
+
+Both checked-in policies include `allow_api_anthropic_com_443`, scoped to `/usr/local/bin/omp` and `api.anthropic.com:443`. This is the requested host/port-level permission, not a restriction to a particular authentication path or HTTP method. It does not grant credentials or allow additional Anthropic OAuth destinations.
+
+For an existing sandbox, export its current **base** policy using the procedure above, review and add only the new rule under `network_policies` (preserving unrelated approved changes), then apply the reviewed file:
+
+~~~bash
+openshell policy set "$SANDBOX" --policy ./policy-export.yaml --wait
+openshell policy list "$SANDBOX"
+openshell policy get "$SANDBOX" --full
+~~~
+
+Do not apply the NetworkWatch base policy to an exploratory sandbox. Open a fresh shell and verify OMP authentication with the intended account; API reachability alone does not prove successful authentication.
 
 ### OMP Codex client-version discovery
 
