@@ -79,10 +79,32 @@ def positive_int(value, label):
     return value
 
 
+def validate_offline_policy(policy, workspace):
+    """Reject a permissive or unrecognized effective policy for offline workloads."""
+    if not isinstance(policy, dict) or type(policy.get("version")) is not int or policy["version"] != 1:
+        raise ConfigError("Offline policy must be valid version 1 data")
+    if policy.get("network_policies", {}) != {}:
+        raise ConfigError("Offline sandbox must have no network policies")
+    if policy.get("network_middlewares", {}) not in ({}, None):
+        raise ConfigError("Offline sandbox must have no network middleware")
+    if policy.get("landlock", {}).get("compatibility") != "hard_requirement":
+        raise ConfigError("Offline sandbox requires hard-requirement Landlock")
+    filesystem = policy.get("filesystem_policy")
+    allowed_read_only = {"/bin", "/usr", "/lib", "/etc", "/proc", "/dev/urandom"}
+    allowed_write = {workspace, "/tmp", "/dev/null"}
+    if (not isinstance(filesystem, dict)
+            or filesystem.get("include_workdir") is not False
+            or not isinstance(filesystem.get("read_only"), list)
+            or not isinstance(filesystem.get("read_write"), list)
+            or set(filesystem["read_only"]) != allowed_read_only
+            or set(filesystem["read_write"]) != allowed_write):
+        raise ConfigError("Offline sandbox filesystem policy does not match the restricted allowlist")
+
+
 def load_profile(name, root=ROOT):
     match(name, SLUG, "profile name")
     profile = read_yaml(root / "profiles" / f"{name}.yaml")
-    keys(profile, "version name name_prefix naming image workspace resources policy provider volumes", "profile")
+    keys(profile, "version name name_prefix naming image workspace resources policy provider offline volumes", "profile")
     if type(profile["version"]) is not int or profile["version"] != 1 or profile["name"] != name:
         raise ConfigError("Profile version/name mismatch")
     match(profile["name_prefix"], SLUG, "name prefix")
@@ -129,6 +151,14 @@ def load_profile(name, root=ROOT):
             raise ConfigError("Duplicate source or overlapping volume targets")
         sources.add(source)
         targets.add(target)
+    if type(profile["offline"]) is not bool:
+        raise ConfigError("offline must be a boolean")
+    if profile["offline"] != (profile["image"]["target"] == "security-testing"):
+        raise ConfigError("The security-testing image requires offline mode and vice versa")
+    if profile["offline"]:
+        if workspace != "/sandbox/security-testing" or profile["provider"] is not None or volumes:
+            raise ConfigError("Offline sandbox requires its dedicated workspace, no provider, and no volumes")
+        validate_offline_policy(policy_data, workspace)
     return profile
 
 
@@ -177,6 +207,7 @@ def resolve(profile, *, number=None, name=None, cpu=None, memory=None, root=ROOT
     create += ["--detach", "--", "sleep", "infinity"]
     return {
         "profile": profile["name"], "sandbox": sandbox, "workspace": workspace,
+        "offline": profile["offline"],
         "provider": profile["provider"], "mounts": mounts, "build": build,
         "check": check, "create": create,
     }
@@ -199,6 +230,17 @@ def check_volumes_idle(mounts):
         ).stdout.strip()
         if containers:
             raise ConfigError(f"{source} is in use by {containers}. Stop its owner before reusing it.")
+
+
+def verify_offline_effective_policy(plan):
+    """Do not hand off an offline sandbox whose effective policy cannot be verified."""
+    result = run(["openshell", "policy", "get", plan["sandbox"], "--full", "--output", "json"],
+                 stdout=subprocess.PIPE, text=True)
+    try:
+        policy = json.loads(result.stdout)["policy"]
+        validate_offline_policy(policy, plan["workspace"])
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ConfigError("Offline effective policy verification failed: do not enter the sandbox; inspect gateway policy and retire or correct it.") from exc
 
 
 def execute(plan):
@@ -244,6 +286,9 @@ def execute(plan):
         run(["openshell", "sandbox", "provider", "list", sandbox])
         run(["openshell", "policy", "list", sandbox])
         run(["openshell", "policy", "get", sandbox, "--full"])
+        if plan["offline"]:
+            verify_offline_effective_policy(plan)
+            print("Offline effective policy verified; do not approve network requests or attach providers.", flush=True)
     print("\nSteps 1–4 complete. Run these commands on the host when ready for step 5:")
     print(f"export SANDBOX={sandbox}")
     print('openshell sandbox exec -n "$SANDBOX" --tty -- /bin/bash -l')

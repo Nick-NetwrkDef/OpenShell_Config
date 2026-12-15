@@ -1,6 +1,6 @@
 # OpenShell AI Coding Sandboxes
 
-Create profile-driven AI coding sandboxes on a Linux workstation with NVIDIA OpenShell. The default NetworkWatch profile retains its original image tooling, storage and GitHub provider. The exploratory profile provides the shared coding tools without project credentials, PostgreSQL, AWS CLI or persistent volumes.
+Create profile-driven AI coding sandboxes on a Linux workstation with NVIDIA OpenShell. The default NetworkWatch profile retains its PostgreSQL/AWS development tooling, OMP state and GitHub provider. Exploratory sandboxes use OMP and general development tools without project credentials or persistent volumes. Security-testing sandboxes are configured for zero external workload egress and contain only local tools.
 
 ## Files and responsibilities
 
@@ -9,8 +9,9 @@ Create profile-driven AI coding sandboxes on a Linux workstation with NVIDIA Ope
 | [create-sandbox.sh](create-sandbox.sh) / [scripts/sandbox.py](scripts/sandbox.py) | Host entry point and validated profile-driven creation engine. |
 | [profiles/](profiles/) | Profile definitions for naming, image target, workspace, resources, provider, policy and volumes. |
 | [policies/exploratory.yaml](policies/exploratory.yaml) | Separate exploratory policy without GitHub access. |
-| [Dockerfile](Dockerfile) | Shared Ubuntu 24.04 tooling, exploratory and development targets, and the default NetworkWatch target with PostgreSQL 18.7 and AWS CLI. |
-| [policy-v7.yaml](policy-v7.yaml) | Current checked-in base OpenShell policy; scoped GitHub, npm, Python, model, and documentation endpoints |
+| [policies/security-testing.yaml](policies/security-testing.yaml) | Explicit empty network allowlist, restricted filesystem, hard-requirement Landlock. |
+| [Dockerfile](Dockerfile) | Shared Ubuntu 24.04 tooling, exploratory, development and offline security-testing targets, and the default NetworkWatch target with PostgreSQL 18.7 and AWS CLI. |
+| [policies/networkwatch.yaml](policies/networkwatch.yaml) | Current checked-in base OpenShell policy; scoped GitHub, npm, Python, model, and documentation endpoints |
 | [npm_registry_policy.txt](npm_registry_policy.txt) | Historical example commands for adjusting npm network access; uses the sandbox selected on the host |
 
 **NetworkWatch image status:** The default Dockerfile target installs PostgreSQL 18.7 server/client binaries, but disables automatic cluster creation. A sandbox built from this image can initialize a *separate, disposable* development database; PostgreSQL is not automatically initialized or started. Existing sandboxes must be recreated from the updated image to receive these binaries.
@@ -65,7 +66,39 @@ For a general-purpose environment:
 
 Exploratory sandboxes have no attached GitHub provider, no named volumes, and no GitHub network rules. Their workspace is `/sandbox/workspace`; save/export any important files before deleting the sandbox. They can coexist with NetworkWatch without taking its volumes. See [creating profiles](docs/creating-profiles.md) to configure additional projects.
 
-The numbered guide below describes the existing **NetworkWatch** workflow; exploratory sandboxes skip the GitHub attachment, clone, named-volume, and PostgreSQL setup instructions.
+## Offline security testing
+
+~~~bash
+./create-sandbox.sh --profile security-testing --name local-lab --dry-run
+./create-sandbox.sh --profile security-testing --name local-lab
+~~~
+
+This profile is designed for local security research with synthetic or authorized
+test inputs. It has no OMP or cloud API access, no providers, no named volumes or
+host bind mounts, and no GitHub or dependency registry permissions. It includes
+local Python, Node.js, Git, compiler tools, OpenSSL, jq, file and binutils. Only
+the dedicated workspace, temporary directory and null device are writable under
+the configured filesystem policy; hard-requirement Landlock prevents silently
+falling back to unenforced filesystem rules.
+
+The image build runs on the host and downloads packages; the external-access
+restriction applies to the workload after sandbox creation, not the image build
+or OpenShell management channel. OpenShell is not a physical air gap: the
+sandbox can use local processes and the gateway retains management access.
+A permissive global policy, later policy update or approved network request can
+invalidate this boundary. Inspect the gateway's global policy before creation;
+never approve network requests or attach providers to this profile. The setup
+engine checks the effective policy after creation and refuses to print an entry
+command if it cannot confirm the restricted configuration.
+
+See [offline validation](docs/security-testing.md) before using this profile with
+untrusted inputs. For workloads requiring a genuine air gap or hostile malware
+analysis use dedicated disposable isolated infrastructure with independent
+network enforcement, not solely this sandbox profile.
+
+The numbered guide below describes the **NetworkWatch** workflow; the other
+profiles skip the GitHub attachment, clone, named-volume and PostgreSQL setup
+instructions.
 
 ## 1. Host prerequisites
 
@@ -85,7 +118,7 @@ openshell sandbox list
 openshell provider list
 ~~~
 
-Use the host checkout from the instructions above. Review the Dockerfile and policy-v7.yaml before building.
+Use the host checkout from the instructions above. Review the Dockerfile and policies/networkwatch.yaml before building.
 
 ## 2. Build a new sandbox image (host)
 
@@ -95,7 +128,7 @@ Rebuild and recreate the sandbox to pick up package changes. Some upstream packa
 
 ## 3. Create a coding sandbox (host)
 
-The script creates a detached sandbox with 3 CPUs, 6 GiB of memory, and the checked-in base policy. Three named Docker volumes persist agent data, configuration, and session history across sandbox generations. Run only one sandbox at a time with these writable volumes. If a previous sandbox is using one, setup reports the container name and exits. Save your work and stop that sandbox before retrying.
+The script creates a detached sandbox with 3 CPUs, 6 GiB of memory, and the checked-in base policy. Two named Docker volumes preserve existing agent data and OMP session history across sandbox generations. The legacy `networkwatch-kilo-data` name is retained intentionally for existing XDG data; `networkwatch-omp-data` is unchanged. The Kilo-only configuration volume is no longer mounted and is not deleted. The new sandbox prefix is `openshell-networkwatch` and image tag is `openshell-networkwatch:dev`. Existing sandbox names, images and volumes are not renamed or deleted by setup. Run only one sandbox at a time with these writable volumes. If a previous sandbox is using one, setup reports the container name and exits. Save your work and stop that sandbox before retrying.
 
 For manual setup, use the same image, sandbox naming pattern, and volume names defined at the top of the script. The creation command lists the exact mount targets, environment variables, and workspace labels. [Setup values](profiles/networkwatch.yaml) · [Creation engine](scripts/sandbox.py)
 
@@ -114,11 +147,11 @@ openshell policy list "$SANDBOX"
 openshell policy get "$SANDBOX" --full
 ~~~
 
-OpenShell's effective policy can include provider-added entries in addition to policy-v7.yaml. **Do not copy the effective --full policy back into the base policy.**
+OpenShell's effective policy can include provider-added entries in addition to policies/networkwatch.yaml. **Do not copy the effective --full policy back into the base policy.**
 
 After attaching or updating credentials, open a **new sandbox shell/process**. Existing sessions need not inherit newly attached credential placeholders.
 
-The checked-in base policy scopes GitHub repository API and Git transport access to the project repository listed in [policy-v7.yaml](policy-v7.yaml). Public visibility lets you clone **OpenShell_Config** on the host without GitHub credentials. Inside the sandbox, the effective OpenShell policy still governs GitHub access.
+The checked-in base policy scopes GitHub repository API and Git transport access to the project repository listed in [policies/networkwatch.yaml](policies/networkwatch.yaml). Public visibility lets you clone **OpenShell_Config** on the host without GitHub credentials. Inside the sandbox, the effective OpenShell policy still governs GitHub access.
 
 ## 5. Enter the sandbox and initialize the agent workspace
 
@@ -130,7 +163,7 @@ read -r -p 'Sandbox name: ' SANDBOX
 openshell sandbox exec -n "$SANDBOX" --tty -- /bin/bash -l
 ~~~
 
-Inside the sandbox, locate the workspace and inspect the environment. The parent directory of `$XDG_CONFIG_HOME` is the workspace. Check that the agent user can write to the three mount targets in the [NetworkWatch profile](profiles/networkwatch.yaml).
+Inside the sandbox, locate the workspace and inspect the environment. The parent directory of `$XDG_CONFIG_HOME` is the workspace. Check that the agent user can write to the two mount targets in the [NetworkWatch profile](profiles/networkwatch.yaml).
 
 ~~~bash
 id
@@ -253,7 +286,7 @@ Do not assume a disconnected SSHFS view means sandbox files or Git history were 
 
 ## 8. Inspect, export, and update policy
 
-Run the host commands below from your OpenShell_Config checkout. The checked-in **policy-v7.yaml** is a **base policy**. Providers may add separate permissions to the running **effective policy**.
+Run the host commands below from your OpenShell_Config checkout. The checked-in **policies/networkwatch.yaml** is a **base policy**. Providers may add separate permissions to the running **effective policy**.
 
 ~~~bash
 # Host: inspect current base, effective policy, and revisions.
@@ -278,7 +311,7 @@ After review, apply an edited base policy:
 
 ~~~bash
 openshell policy set "$SANDBOX" \
-  --policy "./policy-v7.yaml" \
+  --policy "./policies/networkwatch.yaml" \
   --wait
 openshell policy list "$SANDBOX"
 ~~~
@@ -287,7 +320,7 @@ Network rules are deliberately scoped. Do not expand GitHub access, allow unrest
 
 ### OMP Anthropic API access
 
-Both checked-in policies include `allow_api_anthropic_com_443`, scoped to `/usr/local/bin/omp` and `api.anthropic.com:443`. This is the requested host/port-level permission, not a restriction to a particular authentication path or HTTP method. It does not grant credentials or allow additional Anthropic OAuth destinations.
+Both connected policies (NetworkWatch and exploratory) include `allow_api_anthropic_com_443`, scoped to `/usr/local/bin/omp` and `api.anthropic.com:443`. This is the requested host/port-level permission, not a restriction to a particular authentication path or HTTP method. It does not grant credentials. Both connected policies also permit OMP POST requests to `https://platform.claude.com/v1/oauth/token` for the subscription refresh flow in [OMP 19.6.1](https://github.com/can1357/oh-my-pi/blob/v19.6.1/packages/catalog/src/compat/rules/auth/anthropic.kdl). Complete browser authorization at `claude.ai` on the host, outside the sandbox. Codex subscription login and inference remain scoped to `auth.openai.com` and `chatgpt.com`; direct OpenAI API-key access to `api.openai.com` is not included. Neither connected policy has been validated with actual account login on the gateway.
 
 For an existing sandbox, export its current **base** policy using the procedure above, review and add only the new rule under `network_policies` (preserving unrelated approved changes), then apply the reviewed file:
 
@@ -297,7 +330,7 @@ openshell policy list "$SANDBOX"
 openshell policy get "$SANDBOX" --full
 ~~~
 
-Do not apply the NetworkWatch base policy to an exploratory sandbox. Open a fresh shell and verify OMP authentication with the intended account; API reachability alone does not prove successful authentication.
+Do not apply a connected policy to an offline security-testing sandbox or the NetworkWatch base policy to an exploratory sandbox. Open a fresh shell and verify OMP authentication with the intended account; API reachability alone does not prove successful authentication.
 
 ### OMP Codex client-version discovery
 

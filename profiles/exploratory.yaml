@@ -5,11 +5,12 @@ naming: name
 image:
   tag: openshell-base:dev
   target: exploratory
-  checks: [id agent, node --version, python3 --version, git --version, kilo --version, omp --version]
+  checks: [id agent, node --version, python3 --version, git --version, omp --version]
 workspace: /sandbox/workspace
 resources:
   cpu: 2
   memory: 4Gi
 policy: policies/exploratory.yaml
 provider: null
+offline: false
 volumes: []

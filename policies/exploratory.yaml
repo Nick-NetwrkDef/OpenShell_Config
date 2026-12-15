@@ -23,6 +23,20 @@ network_policies:
         port: 443
     binaries:
       - path: /usr/local/bin/omp
+  # OMP 19.6.1 refreshes the Anthropic OAuth token here.
+  anthropic_oauth_refresh:
+    name: anthropic_oauth_refresh
+    endpoints:
+      - host: platform.claude.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: POST
+              path: /v1/oauth/token
+    binaries:
+      - path: /usr/local/bin/omp
   codex_auth:
     name: codex_auth
     endpoints:
@@ -32,7 +46,6 @@ network_policies:
         enforcement: enforce
         access: read-write
     binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
       - path: /usr/local/bin/omp
   codex_version_discovery:
     name: codex_version_discovery
@@ -56,18 +69,7 @@ network_policies:
         enforcement: enforce
         access: read-write
     binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
       - path: /usr/local/bin/omp
-  kilo_connectivity_probe:
-    name: kilo_connectivity_probe
-    endpoints:
-      - host: example.com
-        port: 443
-        protocol: rest
-        enforcement: enforce
-        access: read-only
-    binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
   npm_registry:
     name: npm_registry
     endpoints:

@@ -16,20 +16,19 @@ import sandbox
 class SandboxTests(unittest.TestCase):
     def test_networkwatch_compatibility(self):
         plan = sandbox.resolve(sandbox.load_profile("networkwatch"), number="10")
-        self.assertEqual(plan["sandbox"], "openshell-kilo-10")
+        self.assertEqual(plan["sandbox"], "openshell-networkwatch-10")
         self.assertEqual(plan["provider"], "networkwatch-github-rw")
-        self.assertEqual(plan["build"][4:7], ["networkwatch", "-t", "networkwatch-kilo:dev"])
+        self.assertEqual(plan["build"][4:7], ["networkwatch", "-t", "openshell-networkwatch:dev"])
         self.assertIn("postgres --version", plan["check"][-1])
         self.assertEqual(plan["create"], [
-            "openshell", "sandbox", "create", "--name", "openshell-kilo-10",
-            "--from", "networkwatch-kilo:dev", "--cpu", "3", "--memory", "6Gi",
-            "--policy", str(sandbox.ROOT / "policy-v7.yaml"),
+            "openshell", "sandbox", "create", "--name", "openshell-networkwatch-10",
+            "--from", "openshell-networkwatch:dev", "--cpu", "3", "--memory", "6Gi",
+            "--policy", str(sandbox.ROOT / "policies/networkwatch.yaml"),
             "--env", "XDG_DATA_HOME=/sandbox/NetworkWatch/.local/share",
             "--env", "XDG_STATE_HOME=/sandbox/NetworkWatch/.local/state",
             "--env", "XDG_CONFIG_HOME=/sandbox/NetworkWatch/.config",
             "--driver-config-json", json.dumps({"docker": {"mounts": [
                 {"type": "volume", "source": "networkwatch-kilo-data", "target": "/sandbox/NetworkWatch/.local", "read_only": False},
-                {"type": "volume", "source": "networkwatch-kilo-config", "target": "/sandbox/NetworkWatch/.config/kilo", "read_only": False},
                 {"type": "volume", "source": "networkwatch-omp-data", "target": "/sandbox/NetworkWatch/.omp", "read_only": False},
             ]}}), "--detach", "--", "sleep", "infinity",
         ])
@@ -53,9 +52,75 @@ class SandboxTests(unittest.TestCase):
         expected = {"name": "allow_api_anthropic_com_443",
                     "endpoints": [{"host": "api.anthropic.com", "port": 443}],
                     "binaries": [{"path": "/usr/local/bin/omp"}]}
-        for path in ("policy-v7.yaml", "policies/exploratory.yaml"):
+        for path in ("policies/networkwatch.yaml", "policies/exploratory.yaml"):
             policy = sandbox.read_yaml(sandbox.ROOT / path)
             self.assertEqual(policy["network_policies"][expected["name"]], expected)
+
+    def test_connected_auth_rules_and_no_kilo_executables(self):
+        for path in ("policies/networkwatch.yaml", "policies/exploratory.yaml"):
+            policy = sandbox.read_yaml(sandbox.ROOT / path)["network_policies"]
+            self.assertEqual(policy["codex_auth"]["endpoints"][0]["host"], "auth.openai.com")
+            self.assertEqual(policy["codex_models"]["endpoints"][0]["host"], "chatgpt.com")
+            self.assertEqual(policy["anthropic_oauth_refresh"]["endpoints"], [{
+                "host": "platform.claude.com", "port": 443, "protocol": "rest",
+                "enforcement": "enforce", "rules": [{"allow": {"method": "POST", "path": "/v1/oauth/token"}}],
+            }])
+            self.assertNotIn("kilo", str(policy).lower())
+            self.assertEqual(policy["anthropic_oauth_refresh"]["binaries"], [{"path": "/usr/local/bin/omp"}])
+        self.assertNotIn("@kilocode", (sandbox.ROOT / "Dockerfile").read_text())
+
+    def test_security_testing_profile_is_offline(self):
+        profile = sandbox.load_profile("security-testing")
+        plan = sandbox.resolve(profile, name="lab")
+        self.assertTrue(plan["offline"])
+        self.assertIsNone(plan["provider"])
+        self.assertEqual(plan["mounts"], [])
+        self.assertNotIn("--driver-config-json", plan["create"])
+        self.assertNotIn("omp", plan["check"][-1])
+        policy = sandbox.read_yaml(sandbox.ROOT / profile["policy"])
+        self.assertEqual(policy["network_policies"], {})
+        self.assertEqual(policy["landlock"]["compatibility"], "hard_requirement")
+        self.assertFalse(policy["filesystem_policy"]["include_workdir"])
+
+    def test_offline_policy_fails_closed(self):
+        profile = sandbox.load_profile("security-testing")
+        plan = sandbox.resolve(profile, name="lab")
+        policy = sandbox.read_yaml(sandbox.ROOT / profile["policy"])
+        def verify(candidate):
+            response = subprocess.CompletedProcess([], 0, stdout=json.dumps({"policy": candidate}))
+            with patch.object(sandbox, "run", return_value=response):
+                sandbox.verify_offline_effective_policy(plan)
+        verify(policy)
+        for candidate in (
+            {**policy, "network_policies": {"unexpected": {"endpoints": [{"host": "example.com"}]}}},
+            {**policy, "landlock": {"compatibility": "best_effort"}},
+            {**policy, "filesystem_policy": {**policy["filesystem_policy"], "read_write": ["/tmp", "/"]}},
+        ):
+            with self.assertRaises(sandbox.ConfigError):
+                verify(candidate)
+        with patch.object(sandbox, "run", return_value=subprocess.CompletedProcess([], 0, stdout="not JSON")):
+            with self.assertRaises(sandbox.ConfigError):
+                sandbox.verify_offline_effective_policy(plan)
+
+    def test_offline_rejects_provider_volumes_and_network_policy(self):
+        original = sandbox.load_profile("security-testing")
+        for field, value in (
+            ("provider", "unexpected-provider"),
+            ("volumes", [{"source": "unexpected", "target": ".local"}]),
+            ("policy", "policies/exploratory.yaml"),
+            ("offline", False),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "profiles").mkdir()
+                (root / "policies").mkdir()
+                for path in ("security-testing.yaml", "exploratory.yaml"):
+                    (root / "policies" / path).write_text((sandbox.ROOT / "policies" / path).read_text())
+                profile = copy.deepcopy(original)
+                profile[field] = value
+                (root / "profiles/security-testing.yaml").write_text(sandbox.yaml.safe_dump(profile))
+                with self.assertRaises(sandbox.ConfigError):
+                    sandbox.load_profile("security-testing", root)
 
     def test_invalid_arguments(self):
         profile = sandbox.load_profile("networkwatch")
@@ -79,14 +144,15 @@ class SandboxTests(unittest.TestCase):
 
     def test_invalid_profile_fields(self):
         original = sandbox.load_profile("networkwatch")
-        for field, value in (("policy", "../policy-v7.yaml"), ("workspace", "/"),
+        for field, value in (("policy", "../policies/networkwatch.yaml"), ("workspace", "/"),
                              ("provider", "--bad"), ("volumes", [
                                  {"source": "one", "target": ".config"},
                                  {"source": "two", "target": ".config/kilo"}])):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root / "profiles").mkdir()
-                (root / "policy-v7.yaml").write_text("version: 1\n")
+                (root / "policies").mkdir()
+                (root / "policies/networkwatch.yaml").write_text("version: 1\n")
                 profile = copy.deepcopy(original)
                 profile[field] = value
                 (root / "profiles/networkwatch.yaml").write_text(sandbox.yaml.safe_dump(profile))
@@ -98,7 +164,7 @@ class SandboxTests(unittest.TestCase):
              patch.object(sandbox, "execute") as execute, contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(sandbox.main(), 0)
             execute.assert_not_called()
-            self.assertEqual(json.loads(out.getvalue())["sandbox"], "openshell-kilo-9")
+            self.assertEqual(json.loads(out.getvalue())["sandbox"], "openshell-networkwatch-9")
 
     def test_exploratory_execute_skips_provider_and_volumes(self):
         plan = sandbox.resolve(sandbox.load_profile("exploratory"), name="lab")

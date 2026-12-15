@@ -1,21 +1,20 @@
 version: 1
 name: networkwatch
-name_prefix: openshell-kilo
+name_prefix: openshell-networkwatch
 naming: number
 image:
-  tag: networkwatch-kilo:dev
+  tag: openshell-networkwatch:dev
   target: networkwatch
-  checks: [id agent, node --version, python3 --version, git --version, kilo --version, omp --version, postgres --version]
+  checks: [id agent, node --version, python3 --version, git --version, omp --version, postgres --version]
 workspace: /sandbox/NetworkWatch
 resources:
   cpu: 3
   memory: 6Gi
-policy: policy-v7.yaml
+policy: policies/networkwatch.yaml
 provider: networkwatch-github-rw
+offline: false
 volumes:
   - source: networkwatch-kilo-data
     target: .local
-  - source: networkwatch-kilo-config
-    target: .config/kilo
   - source: networkwatch-omp-data
     target: .omp

@@ -12,7 +12,7 @@ Copy the exploratory profile to a new name (e.g. `profiles/python-lab.yaml`).
 
 - Set `name` to the filename stem.
 - Choose a unique `name_prefix`, image tag and workspace.
-- Keep `image.target: exploratory` and `provider: null` for a project without GitHub.
+- Keep `image.target: exploratory`, `offline: false` and `provider: null` for a project without GitHub.
 - Copy `policies/exploratory.yaml` to a separate project policy and change its
   explicit workspace path to match the selected workspace.
 - Set resources and optional volume mappings. Volume sources must be new,
@@ -55,3 +55,5 @@ exploratory sandbox concurrently and verify its workspace is writable, agent
 CLIs work, no NetworkWatch volumes/providers are attached, GitHub is blocked
 unless separately authorized, and intended API calls succeed. Check the effective
 policy and verify the expected Landlock mode, process identity and workdir.
+
+The dedicated `security-testing` target requires `offline: true`, no provider or volumes, and the restricted policy. It cannot be converted to a connected sandbox through profile overrides. See [Security testing](security-testing.md).
