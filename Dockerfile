@@ -1,4 +1,4 @@
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS tooling
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -20,18 +20,51 @@ RUN mkdir -p /etc/apt/keyrings \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Install the npm-distributed coding agent
-RUN npm install -g @kilocode/cli
+# Security testing derives from tooling, without cloud coding agents.
+FROM tooling AS security-testing
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    file binutils jq openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -s /bin/bash agent \
+    && mkdir -p /sandbox/security-testing \
+    && chown -R agent:agent /sandbox /home/agent
+USER agent
+ENV HOME=/sandbox/security-testing
+WORKDIR /sandbox/security-testing
 
-# Install the standalone coding agent
+# Install the standalone coding agent in connected images only.
+FROM tooling AS agent-tooling
 RUN curl -fsSL https://omp.sh/install -o /tmp/install-omp.sh \
     && PI_INSTALL_DIR=/usr/local/bin sh /tmp/install-omp.sh --binary \
     && rm /tmp/install-omp.sh \
     && omp --version
 
+# Standalone general-purpose image, without project-specific tooling or credentials.
+FROM agent-tooling AS exploratory
+ARG SANDBOX_WORKSPACE=/sandbox/workspace
+RUN useradd -m -s /bin/bash agent \
+    && mkdir -p "$SANDBOX_WORKSPACE/.local" "$SANDBOX_WORKSPACE/.config" "$SANDBOX_WORKSPACE/.omp" \
+    && chown -R agent:agent /sandbox /home/agent \
+    && chmod 700 "$SANDBOX_WORKSPACE/.omp"
+USER agent
+ENV HOME=${SANDBOX_WORKSPACE} \
+    XDG_CONFIG_HOME=${SANDBOX_WORKSPACE}/.config \
+    XDG_CACHE_HOME=${SANDBOX_WORKSPACE}/.cache \
+    XDG_DATA_HOME=${SANDBOX_WORKSPACE}/.local/share \
+    XDG_STATE_HOME=${SANDBOX_WORKSPACE}/.local/state \
+    NPM_CONFIG_CACHE=${SANDBOX_WORKSPACE}/.npm
+WORKDIR ${SANDBOX_WORKSPACE}
+
+# Generic repository-backed projects opt into the credential helper.
+FROM exploratory AS development
+RUN git config --global 'credential.https://github.com.helper' \
+    '!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; fi; }; f'
+
+# Preserve the original default image and NetworkWatch-specific setup.
+FROM agent-tooling AS networkwatch
 # Create a non-root agent user
 RUN useradd -m -s /bin/bash agent \
-    && mkdir -p /sandbox/NetworkWatch/.local /sandbox/NetworkWatch/.config/kilo \
+    && mkdir -p /sandbox/NetworkWatch/.local /sandbox/NetworkWatch/.config \
     && chown -R agent:agent /sandbox /home/agent
 
 # Install AWS CLI v2
@@ -80,9 +113,6 @@ RUN set -eux; \
 
 # Make PostgreSQL administration commands available to the agent
 ENV PATH="/usr/lib/postgresql/18/bin:${PATH}"
-
-# Create a writable temporary directory for the coding agent
-RUN install -d -m 700 -o agent -g agent /tmp/kilo
 
 USER agent
 

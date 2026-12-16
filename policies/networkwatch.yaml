@@ -16,6 +16,13 @@ filesystem_policy:
 landlock:
   compatibility: best_effort
 network_policies:
+  allow_api_anthropic_com_443:
+    name: allow_api_anthropic_com_443
+    endpoints:
+      - host: api.anthropic.com
+        port: 443
+    binaries:
+      - path: /usr/local/bin/omp
   cloudflare_docs:
     name: cloudflare_docs
     endpoints:
@@ -25,7 +32,6 @@ network_policies:
         enforcement: enforce
         access: read-only
     binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
       - path: /usr/local/bin/omp
   codex_auth:
     name: codex_auth
@@ -36,7 +42,6 @@ network_policies:
         enforcement: enforce
         access: read-write
     binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
       - path: /usr/local/bin/omp
   # OMP reads the current Codex client version from npm at runtime.
   codex_version_discovery:
@@ -61,7 +66,6 @@ network_policies:
         enforcement: enforce
         access: read-write
     binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
       - path: /usr/local/bin/omp
   github_repository_api:
     name: github-repository-api
@@ -97,16 +101,6 @@ network_policies:
     binaries:
       - path: /usr/bin/git
       - path: /usr/local/bin/git
-  kilo_connectivity_probe:
-    name: kilo_connectivity_probe
-    endpoints:
-      - host: example.com
-        port: 443
-        protocol: rest
-        enforcement: enforce
-        access: read-only
-    binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
   npm_registry:
     name: npm_registry
     endpoints:
@@ -146,7 +140,6 @@ network_policies:
         enforcement: enforce
         access: read-only
     binaries:
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
       - path: /usr/local/bin/omp
   ocsf_access:
     name: ocsf
@@ -163,5 +156,4 @@ network_policies:
         access: read-only
     binaries:
       - path: /usr/bin/curl
-      - path: /usr/lib/node_modules/@kilocode/cli/bin/.kilo
       - path: /usr/local/bin/omp

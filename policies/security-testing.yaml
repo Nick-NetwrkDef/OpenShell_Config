@@ -1,0 +1,18 @@
+version: 1
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /bin
+    - /usr
+    - /lib
+    - /etc
+    - /proc
+    - /dev/urandom
+  read_write:
+    - /sandbox/security-testing
+    - /tmp
+    - /dev/null
+landlock:
+  compatibility: hard_requirement
+# OpenShell denies egress unless a matching network policy allows it.
+network_policies: {}

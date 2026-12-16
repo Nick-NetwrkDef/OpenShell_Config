@@ -1,0 +1,16 @@
+version: 1
+name: security-testing
+name_prefix: security-test
+naming: name
+image:
+  tag: openshell-security-testing:dev
+  target: security-testing
+  checks: [id agent, python3 --version, node --version, file --version, openssl version, jq --version]
+workspace: /sandbox/security-testing
+resources:
+  cpu: 2
+  memory: 4Gi
+policy: policies/security-testing.yaml
+provider: null
+offline: true
+volumes: []
