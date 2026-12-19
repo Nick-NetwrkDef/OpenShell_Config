@@ -1,0 +1,126 @@
+version: 1
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /bin
+    - /usr
+    - /lib
+    - /proc
+    - /dev/urandom
+    - /etc
+    - /var/log
+  read_write:
+    - /tmp
+    - /dev/null
+    - /sandbox/Homelab-Website
+landlock:
+  compatibility: hard_requirement
+network_policies:
+  allow_api_anthropic_com_443:
+    name: allow_api_anthropic_com_443
+    endpoints:
+      - host: api.anthropic.com
+        port: 443
+    binaries:
+      - path: /usr/local/bin/omp
+  codex_auth:
+    name: codex_auth
+    endpoints:
+      - host: auth.openai.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-write
+    binaries:
+      - path: /usr/local/bin/omp
+  codex_version_discovery:
+    name: codex_version_discovery
+    endpoints:
+      - host: registry.npmjs.org
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /@openai/codex/latest
+    binaries:
+      - path: /usr/local/bin/omp
+  codex_models:
+    name: codex_models
+    endpoints:
+      - host: chatgpt.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-write
+    binaries:
+      - path: /usr/local/bin/omp
+  github_repository_api:
+    name: github-repository-api
+    endpoints:
+      - host: api.github.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /repos/Nick-NetwrkDef/Homelab-Website
+          - allow:
+              method: "*"
+              path: /repos/Nick-NetwrkDef/Homelab-Website/**
+    binaries:
+      - path: /usr/bin/gh
+  github_repository_push:
+    name: github-repository-push
+    endpoints:
+      - host: github.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /Nick-NetwrkDef/Homelab-Website.git/info/refs*
+          - allow:
+              method: POST
+              path: /Nick-NetwrkDef/Homelab-Website.git/git-upload-pack
+          - allow:
+              method: POST
+              path: /Nick-NetwrkDef/Homelab-Website.git/git-receive-pack
+    binaries:
+      - path: /usr/bin/git
+  npm_registry:
+    name: npm_registry
+    endpoints:
+      - host: registry.npmjs.org
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /**
+          - allow:
+              method: HEAD
+              path: /**
+          # npm audit sends dependency versions to this advisory endpoint.
+          - allow:
+              method: POST
+              path: /-/npm/v1/security/advisories/bulk
+          - allow:
+              method: POST
+              path: /-/npm/v1/security/audits/quick
+    binaries:
+      - path: /usr/local/bin/node
+  npm_signature_trust:
+    name: npm_signature_trust
+    endpoints:
+      - host: tuf-repo-cdn.sigstore.dev
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+    binaries:
+      - path: /usr/local/bin/node

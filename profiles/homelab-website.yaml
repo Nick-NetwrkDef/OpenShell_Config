@@ -1,0 +1,27 @@
+version: 1
+name: homelab-website
+name_prefix: openshell-homelab-website
+naming: name
+image:
+  tag: openshell-homelab-website:dev
+  target: homelab-website
+  checks:
+    - id agent
+    - bash -c 'test "$(id -un)" = agent && test -w "$HOME/.omp"'
+    - bash -c 'test "$(node --version)" = v24.24.0 && test "$(npm --version)" = 11.21.3 && test "$(readlink -f "$(command -v node)")" = /usr/local/bin/node'
+    - python3 --version
+    - git --version
+    - gh --version
+    - omp --version
+    - gitleaks --help
+    - bash -c 'browser=$(find "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1255" -type f \( -name chrome-headless-shell -o -name headless_shell \) -print -quit); test -n "$browser" && test -x "$browser" && "$browser" --version'
+workspace: /sandbox/Homelab-Website
+resources:
+  cpu: 2
+  memory: 4Gi
+policy: policies/homelab-website.yaml
+provider: homelab-website-github-rw
+offline: false
+volumes:
+  - source: homelab-website-omp-data
+    target: .omp

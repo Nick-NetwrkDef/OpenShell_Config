@@ -189,7 +189,7 @@ def resolve(profile, *, number=None, name=None, cpu=None, memory=None, root=ROOT
     image = profile["image"]["tag"]
     target = profile["image"]["target"]
     build = ["docker", "build", "--pull", "--target", target, "-t", image]
-    if target in ("exploratory", "development"):
+    if target in ("exploratory", "development", "homelab-website"):
         build += ["--build-arg", f"SANDBOX_WORKSPACE={workspace}"]
     build.append(str(root))
     verification = " && ".join(shlex.join(shlex.split(check)) for check in profile["image"]["checks"])
