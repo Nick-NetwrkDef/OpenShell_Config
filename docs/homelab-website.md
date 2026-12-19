@@ -1,77 +1,83 @@
-# Homelab website sandbox
+# Homelab website
 
-## Toolchain and isolation
+[All profiles](../README.md) · [Configuration](../profiles/homelab-website.yaml) · [Policy](../policies/homelab-website.yaml)
 
-The website is an Astro static site. The `homelab-website` target uses Ubuntu
-24.04 and the shared development tools, but its own Node.js **24.24.0** and npm
-**11.21.3** from the pinned official Node image. It includes OMP, Git, GitHub
-CLI, Chromium Headless Shell for Playwright **1.65.2** (revision 1255), and
-Gitleaks **8.30.1**. The Gitleaks build verifies the Go module checksum; Go
-is not installed in the final image. Chromium and its OS dependencies are
-installed during the host-side image build. A pinned browser is readable
-from `PLAYWRIGHT_BROWSERS_PATH` under `/usr/local/share`; update the image
-pin and verification when the project's Playwright version changes.
+Use this sandbox to edit the Astro site, preview it on your laptop and run the browser and deployment tests locally.
+It needs 2 CPUs and 4 GiB by default. No Cloudflare credentials are needed.
 
-NetworkWatch, exploratory and security-testing retain their Node.js 22
-toolchains and existing policies. No PostgreSQL, AWS CLI, Docker socket,
-Cloudflare credentials or deployment access are needed for the website.
+## Create and enter on the host
 
-## 1. Prepare and create (host)
+[Prepare the host](../README.md#prepare-the-host). Check that the dedicated [GitHub provider](github.md)
+`homelab-website-github-rw` exists before creating the sandbox.
 
-Set up a dedicated OpenShell GitHub provider named
-`homelab-website-github-rw` using the gateway's supported provider setup.
-Restrict the credential to the Homelab-Website repository with only the
-contents and pull request permissions needed. Do not reuse the NetworkWatch
-provider or attach unrelated providers. The creation script does not provision
-credentials or grant repository access.
-
-~~~bash
+```bash
 openshell provider list
 ./create-sandbox.sh --profile homelab-website --name dev --dry-run
+```
+
+Check the image tag, provider and `homelab-website-omp-data` volume. Only `.omp` survives replacement.
+Save your changes outside the sandbox before removing it.
+
+```bash
 ./create-sandbox.sh --profile homelab-website --name dev
-~~~
+```
 
-The default allocation is 2 CPUs and 4 GiB. The sandbox is
-`openshell-homelab-website-dev`. Verify the provider and effective policy
-before entering:
+Review the printed provider list and effective policy before entering. Expect website-only GitHub paths, OMP access,
+npm downloads and audits, and read-only Sigstore metadata. Stop if the provider adds unrelated access.
 
-~~~bash
+```bash
 export SANDBOX=openshell-homelab-website-dev
-openshell sandbox provider list "$SANDBOX"
-openshell policy get "$SANDBOX" --full
-~~~
-
-The base policy requires Landlock, permits writes to the dedicated workspace
-and temporary files, and allows repository-scoped Git transport and REST API
-access. It allows registry downloads and only the two npm advisory POST
-paths; Sigstore trust metadata is read-only. It has the existing OMP
-authentication, inference and version-discovery rules. There is no general
-external-link, Cloudflare or Python-package access. Providers may contribute
-additional permissions: inspect the effective policy and stop if it exceeds
-the intended scope.
-
-Only `.omp` persists in the project-specific named volume
-`homelab-website-omp-data`; export or commit source before removing the
-sandbox. The creation script guards against concurrent use of that volume.
-
-## 2. Initialize and validate (sandbox)
-
-~~~bash
 openshell sandbox exec -n "$SANDBOX" --tty -- /bin/bash -l
-~~~
+```
 
-Inside the sandbox:
+## Install inside the sandbox
 
-~~~bash
+```bash
 cd /sandbox/Homelab-Website
-id
-node --version
-npm --version
-test -w .omp
+test -w .omp && echo "OMP storage is writable"
 git clone https://github.com/Nick-NetwrkDef/Homelab-Website.git project
 cd project
 git status --short --branch
 npm ci
+```
+
+On later visits, go straight to `/sandbox/Homelab-Website/project`.
+The image supplies Node.js 24.24.0, npm 11.21.3, GitHub CLI, Chromium and Gitleaks 8.30.1.
+The project lockfile supplies Astro, TypeScript, Playwright, axe-core, Sharp and Wrangler.
+
+## Preview the site
+
+**Inside the sandbox**, start Astro on loopback.
+
+```bash
+npm run dev -- --host 127.0.0.1 --port 4321 --background
+```
+
+**In a second host terminal**, forward the sandbox port and verify the page responds.
+
+```bash
+export SANDBOX=openshell-homelab-website-dev
+openshell forward start 4321 "$SANDBOX" -d
+openshell forward list
+curl --fail http://127.0.0.1:4321/
+```
+
+If the host is remote, run this on your **laptop** using your SSH alias or `user@host`. Leave the tunnel open.
+
+```bash
+read -r -p 'Development host: ' SSH_HOST
+ssh -N -L 127.0.0.1:4321:127.0.0.1:4321 "$SSH_HOST"
+```
+
+Open [localhost:4321](http://127.0.0.1:4321/). Keep both listeners on loopback.
+When finished, stop the tunnel with Ctrl+C, run `openshell forward stop 4321 "$SANDBOX"` on the host
+and `npx astro dev stop` inside the sandbox.
+
+## Run checks inside the sandbox
+
+Run these in the project directory. Investigate each failure before continuing.
+
+```bash
 npm run check
 npm run build
 npm run verify:build
@@ -81,48 +87,12 @@ npm run test:deploy
 npm audit --audit-level=high
 npm audit signatures
 gitleaks git --redact --no-banner
-~~~
+```
 
-The project lockfile supplies Astro, TypeScript, Playwright, axe-core, Sharp
-and Wrangler. The image's browser matches the pinned Playwright release; no
-in-sandbox browser or apt install is needed. Wrangler's tests use the local
-runtime and the image disables Astro telemetry, Wrangler metrics and remote
-Cloudflare metadata fetching. Do not run Cloudflare login or deploy commands.
-The ordinary build is nonproduction; release preflight and publication are
-separate owner-controlled steps.
+The ordinary build produces a nonproduction preview. `test:deploy` runs Wrangler locally.
+The image disables Astro telemetry, Wrangler metrics and remote Cloudflare metadata fetching.
+Keep publication separate. Before committing, scan staged changes with `gitleaks git --staged --redact --no-banner`.
 
-Before committing, run `gitleaks git --staged --redact --no-banner`. Inspect
-the real exit codes for all checks. Do not disable security checks, weaken
-Landlock, or widen egress to make a test pass. Inspect host-side OpenShell logs
-if Chromium, workerd, npm auditing, or signature verification is denied.
-
-## 3. View locally
-
-Inside the sandbox:
-
-~~~bash
-npm run dev -- --host 127.0.0.1 --port 4321 --background
-~~~
-
-On the gateway host, verify the listener and forward it (check the installed
-CLI's `openshell forward start --help` if needed):
-
-~~~bash
-openshell forward start 4321 "$SANDBOX" -d
-openshell forward list
-curl --fail http://127.0.0.1:4321/
-~~~
-
-If accessing the remote host from a laptop, SSH-forward port 4321 to the
-host's loopback using your configured SSH hostname and user, then open
-`http://localhost:4321/` locally. Do not bind the preview or forwarding to
-a public interface. Stop the preview with `npx astro dev stop` in the sandbox
-and stop forwarding on the host with `openshell forward stop 4321 "$SANDBOX"`.
-
-## Verification
-
-Host-side `python3 -m unittest discover -s tests -v` and dry runs check
-configuration and isolation. The creation script also checks the image as
-the non-root agent, including exact Node/npm versions and browser
-availability. The actual build, gateway policy and provider, full website
-test suite and port forwarding must be verified on the intended workstation.
+**Browser troubleshooting.** The [image](../Dockerfile) installs Chromium Headless Shell revision 1255 and its Linux dependencies
+for Playwright 1.65.2 under `PLAYWRIGHT_BROWSERS_PATH`. Update the image and profile check together when Playwright changes.
+For browser, workerd or registry denials, [inspect the host logs](operations.md#find-and-inspect-a-sandbox) before changing policy.
