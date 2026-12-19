@@ -1,4 +1,4 @@
-FROM ubuntu:24.04 AS tooling
+FROM ubuntu:24.04 AS base-tooling
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -9,6 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ripgrep less tmux vim unzip groff\
     && rm -rf /var/lib/apt/lists/*
 
+# Preserve the Node.js 22 toolchain for existing targets.
+FROM base-tooling AS tooling
 # Node.js 22
 RUN mkdir -p /etc/apt/keyrings \
     && curl -fsSL \
@@ -57,6 +59,62 @@ WORKDIR ${SANDBOX_WORKSPACE}
 
 # Generic repository-backed projects opt into the credential helper.
 FROM exploratory AS development
+RUN git config --global 'credential.https://github.com.helper' \
+    '!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; fi; }; f'
+
+# Website-only pinned toolchain. These are independent build stages; the
+# existing images never inherit Chromium, Node 24, gh or Gitleaks.
+FROM node:24.24.0-bookworm-slim AS website-node
+
+FROM golang:1.26.12-bookworm AS website-gitleaks
+RUN set -eu; \
+    CGO_ENABLED=0 GOBIN=/out go install github.com/zricethezav/gitleaks/v8@v8.30.1; \
+    go version -m /out/gitleaks | grep -F 'h1:PmEvCfVI7ti9dV3s5aMZUY7sS2GxRvG3yzih7E+cS3w='
+
+FROM base-tooling AS homelab-website
+COPY --from=website-node /usr/local/bin/node /usr/local/bin/node
+COPY --from=website-node /usr/local/include/node /usr/local/include/node
+COPY --from=website-node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=website-gitleaks /out/gitleaks /usr/local/bin/gitleaks
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && test "$(node --version)" = v24.24.0 \
+    && test "$(npm --version)" = 11.21.3 \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gh \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Chromium and the matching Ubuntu system dependencies as root at
+# image build time. Keep the browser readable under the policy's /usr rule.
+# Project JS packages still come from npm ci in the sandbox checkout.
+ENV PLAYWRIGHT_BROWSERS_PATH=/usr/local/share/ms-playwright
+RUN NPM_CONFIG_CACHE=/tmp/website-playwright-npm \
+    npm exec --yes --package=playwright@1.65.2 -- \
+      playwright install --with-deps --only-shell chromium \
+    && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH" \
+    && rm -rf /tmp/website-playwright-npm /var/lib/apt/lists/*
+
+RUN curl -fsSL https://omp.sh/install -o /tmp/install-omp.sh \
+    && PI_INSTALL_DIR=/usr/local/bin sh /tmp/install-omp.sh --binary \
+    && rm /tmp/install-omp.sh \
+    && omp --version
+
+ARG SANDBOX_WORKSPACE=/sandbox/Homelab-Website
+RUN useradd -m -s /bin/bash agent \
+    && mkdir -p "$SANDBOX_WORKSPACE/.local" "$SANDBOX_WORKSPACE/.config" "$SANDBOX_WORKSPACE/.omp" \
+    && chown -R agent:agent /sandbox /home/agent \
+    && chmod 700 "$SANDBOX_WORKSPACE/.omp"
+USER agent
+ENV HOME=${SANDBOX_WORKSPACE} \
+    XDG_CONFIG_HOME=${SANDBOX_WORKSPACE}/.config \
+    XDG_CACHE_HOME=${SANDBOX_WORKSPACE}/.cache \
+    XDG_DATA_HOME=${SANDBOX_WORKSPACE}/.local/share \
+    XDG_STATE_HOME=${SANDBOX_WORKSPACE}/.local/state \
+    NPM_CONFIG_CACHE=${SANDBOX_WORKSPACE}/.npm \
+    ASTRO_TELEMETRY_DISABLED=1 \
+    WRANGLER_SEND_METRICS=false \
+    CLOUDFLARE_CF_FETCH_ENABLED=false
+WORKDIR ${SANDBOX_WORKSPACE}
 RUN git config --global 'credential.https://github.com.helper' \
     '!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; fi; }; f'
 

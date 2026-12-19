@@ -6,6 +6,7 @@ Create profile-driven AI coding sandboxes on a Linux workstation with NVIDIA Ope
 | --- | --- |
 | NetworkWatch (default) | OMP, PostgreSQL 18.7, AWS CLI, persistent agent data and scoped GitHub provider |
 | Exploratory | OMP and general development tools; no project credentials, persistent volumes or GitHub rules |
+| Homelab website | OMP, Node.js 24, Chromium, Gitleaks, scoped GitHub provider and persistent OMP data |
 | Security testing | Local tools only; no external workload egress, credentials or persistent volumes |
 
 ## Files and responsibilities
@@ -16,8 +17,9 @@ Create profile-driven AI coding sandboxes on a Linux workstation with NVIDIA Ope
 | [profiles/](profiles/) | Sandbox names, images, resources, workspaces, providers, policies and volumes |
 | [policies/networkwatch.yaml](policies/networkwatch.yaml) | Scoped GitHub, npm, Python, AI and documentation endpoints |
 | [policies/exploratory.yaml](policies/exploratory.yaml) | Connected policy without GitHub access |
+| [policies/homelab-website.yaml](policies/homelab-website.yaml) | Website-only GitHub scope, npm audits, Sigstore and AI endpoints |
 | [policies/security-testing.yaml](policies/security-testing.yaml) | Empty network allowlist, restricted filesystem and hard-requirement Landlock |
-| [Dockerfile](Dockerfile) | Ubuntu 24.04 tooling; exploratory, development, security-testing and default NetworkWatch targets |
+| [Dockerfile](Dockerfile) | Ubuntu 24.04 tooling; exploratory, development, homelab-website, security-testing and default NetworkWatch targets |
 | [npm_registry_policy.txt](npm_registry_policy.txt) | Historical npm access commands for the selected sandbox |
 
 ### Security boundaries
@@ -69,6 +71,20 @@ Exploratory:
 
 Exploratory uses `/sandbox/workspace` and can run alongside NetworkWatch without its volumes. Export important files before deletion. See [creating profiles](docs/creating-profiles.md) for custom projects.
 
+## Homelab website
+
+~~~bash
+./create-sandbox.sh --profile homelab-website --name dev --dry-run
+./create-sandbox.sh --profile homelab-website --name dev
+~~~
+
+Requires the dedicated `homelab-website-github-rw` provider, restricted to
+the website repository. Node.js 24.24.0, npm 11.21.3, Chromium for
+Playwright 1.65.2, and Gitleaks 8.30.1 are installed in this image only.
+The project installs its JavaScript dependencies with `npm ci`; no database
+or Cloudflare credentials are required. See the [website runbook](docs/homelab-website.md)
+for provider scope, tests and loopback preview forwarding.
+
 ## Offline security testing
 
 ~~~bash
@@ -82,7 +98,7 @@ The host build downloads packages; isolation applies to the running workload, no
 
 Follow [offline validation](docs/security-testing.md) before loading untrusted inputs. For a physical air gap or hostile malware analysis, use disposable isolated infrastructure with independent network enforcement.
 
-The numbered guide below covers NetworkWatch. Other profiles skip provider attachment, Git clone, named volumes and PostgreSQL setup.
+The numbered guide below covers NetworkWatch. Exploratory and security testing skip provider attachment, Git clone, named volumes and PostgreSQL setup. The website uses its own provider and OMP volume, not PostgreSQL.
 
 ## 1. Host prerequisites
 
@@ -288,7 +304,7 @@ Do not apply the NetworkWatch policy to exploratory or any connected policy to s
 
 ### OMP Anthropic API access
 
-Both connected policies grant `/usr/local/bin/omp` access to `api.anthropic.com:443` through `allow_api_anthropic_com_443`. This grants host/port access, not credentials or a specific authentication path/method. `platform.claude.com` is not allowed; OMP versions using it for OAuth refresh may require reauthentication. Complete browser authorization at `claude.ai` on the host. Codex subscription auth/inference uses `auth.openai.com` and `chatgpt.com`; direct API-key access to `api.openai.com` is not included.
+The connected policies grant `/usr/local/bin/omp` access to `api.anthropic.com:443` through `allow_api_anthropic_com_443`. This grants host/port access, not credentials or a specific authentication path/method. `platform.claude.com` is not allowed; OMP versions using it for OAuth refresh may require reauthentication. Complete browser authorization at `claude.ai` on the host. Codex subscription auth/inference uses `auth.openai.com` and `chatgpt.com`; direct API-key access to `api.openai.com` is not included.
 
 On an existing sandbox, export its base policy as above, add only the intended rule under `network_policies` and preserve other approved changes. Apply and check:
 
@@ -298,7 +314,7 @@ openshell policy list "$SANDBOX"
 openshell policy get "$SANDBOX" --full
 ~~~
 
-Open a fresh shell and verify login with the intended account. API reachability alone does not prove successful authentication; neither connected policy has been tested with actual account login on the gateway.
+Open a fresh shell and verify login with the intended account. API reachability alone does not prove successful authentication; verify account login on the intended gateway.
 
 ### OMP Codex client-version discovery
 

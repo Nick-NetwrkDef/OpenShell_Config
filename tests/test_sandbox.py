@@ -48,6 +48,129 @@ class SandboxTests(unittest.TestCase):
         endpoints = [e["host"] for rule in policy["network_policies"].values() for e in rule["endpoints"]]
         self.assertFalse(any("github" in host for host in endpoints))
 
+    def test_homelab_website_plan_is_project_specific(self):
+        profile = sandbox.load_profile("homelab-website")
+        plan = sandbox.resolve(profile, name="dev")
+        self.assertEqual(plan["sandbox"], "openshell-homelab-website-dev")
+        self.assertEqual(plan["workspace"], "/sandbox/Homelab-Website")
+        self.assertEqual(plan["provider"], "homelab-website-github-rw")
+        self.assertFalse(plan["offline"])
+        self.assertEqual(plan["build"], [
+            "docker", "build", "--pull", "--target", "homelab-website",
+            "-t", "openshell-homelab-website:dev", "--build-arg",
+            "SANDBOX_WORKSPACE=/sandbox/Homelab-Website", str(sandbox.ROOT),
+        ])
+        self.assertEqual(plan["mounts"], [{
+            "type": "volume", "source": "homelab-website-omp-data",
+            "target": "/sandbox/Homelab-Website/.omp", "read_only": False,
+        }])
+        self.assertEqual(plan["create"][plan["create"].index("--cpu") + 1], "2")
+        self.assertEqual(plan["create"][plan["create"].index("--memory") + 1], "4Gi")
+        self.assertEqual(plan["create"][plan["create"].index("--policy") + 1],
+                         str(sandbox.ROOT / "policies/homelab-website.yaml"))
+        checks = plan["check"][-1]
+        for check in ("v24.24.0", "11.21.3", "/usr/local/bin/node",
+                      "chromium_headless_shell-1255", "gitleaks --help", "omp --version"):
+            self.assertIn(check, checks)
+        self.assertNotIn("postgres --version", checks)
+        self.assertNotIn("NetworkWatch", str(plan))
+        self.assertNotIn("networkwatch", str(plan))
+
+    def test_website_policy_is_scoped(self):
+        policy = sandbox.read_yaml(sandbox.ROOT / "policies/homelab-website.yaml")
+        self.assertEqual(policy["landlock"]["compatibility"], "hard_requirement")
+        filesystem = policy["filesystem_policy"]
+        self.assertFalse(filesystem["include_workdir"])
+        self.assertEqual(set(filesystem["read_write"]),
+                         {"/tmp", "/dev/null", "/sandbox/Homelab-Website"})
+        self.assertIn("/usr", filesystem["read_only"])
+        network = policy["network_policies"]
+        self.assertEqual(set(network), {
+            "allow_api_anthropic_com_443", "codex_auth", "codex_version_discovery",
+            "codex_models", "github_repository_api", "github_repository_push",
+            "npm_registry", "npm_signature_trust",
+        })
+        endpoints = {e["host"] for rule in network.values() for e in rule["endpoints"]}
+        self.assertEqual(endpoints, {
+            "api.anthropic.com", "auth.openai.com", "registry.npmjs.org",
+            "chatgpt.com", "api.github.com", "github.com", "tuf-repo-cdn.sigstore.dev",
+        })
+        def allowed(rule):
+            return {(r["allow"]["method"], r["allow"]["path"])
+                    for r in network[rule]["endpoints"][0]["rules"]}
+        self.assertEqual(allowed("github_repository_api"), {
+            ("GET", "/repos/Nick-NetwrkDef/Homelab-Website"),
+            ("*", "/repos/Nick-NetwrkDef/Homelab-Website/**"),
+        })
+        self.assertEqual(allowed("github_repository_push"), {
+            ("GET", "/Nick-NetwrkDef/Homelab-Website.git/info/refs*"),
+            ("POST", "/Nick-NetwrkDef/Homelab-Website.git/git-upload-pack"),
+            ("POST", "/Nick-NetwrkDef/Homelab-Website.git/git-receive-pack"),
+        })
+        self.assertEqual(allowed("npm_registry"), {
+            ("GET", "/**"), ("HEAD", "/**"),
+            ("POST", "/-/npm/v1/security/advisories/bulk"),
+            ("POST", "/-/npm/v1/security/audits/quick"),
+        })
+        self.assertEqual(allowed("codex_version_discovery"),
+                         {("GET", "/@openai/codex/latest")})
+        for rule in ("npm_registry", "npm_signature_trust"):
+            self.assertEqual(network[rule]["binaries"], [{"path": "/usr/local/bin/node"}])
+        self.assertEqual(network["npm_signature_trust"]["endpoints"][0]["access"], "read-only")
+        for rule in ("github_repository_api", "github_repository_push", "npm_registry"):
+            endpoint = network[rule]["endpoints"][0]
+            self.assertNotIn("access", endpoint)
+            self.assertEqual(endpoint["enforcement"], "enforce")
+
+    def test_website_stages_do_not_change_existing_target_dependencies(self):
+        dockerfile = (sandbox.ROOT / "Dockerfile").read_text()
+        stages = {}
+        current = None
+        for line in dockerfile.splitlines():
+            if line.startswith("FROM "):
+                _, base, _, current = line.split()
+                stages[current] = {"base": base, "body": []}
+            elif current:
+                stages[current]["body"].append(line)
+        self.assertEqual(list(stages)[-1], "networkwatch")
+        for name, base in {
+            "base-tooling": "ubuntu:24.04", "tooling": "base-tooling",
+            "agent-tooling": "tooling", "exploratory": "agent-tooling",
+            "development": "exploratory", "security-testing": "tooling",
+            "networkwatch": "agent-tooling", "homelab-website": "base-tooling",
+        }.items():
+            self.assertEqual(stages[name]["base"], base)
+        self.assertIn("node_22.x", "\n".join(stages["tooling"]["body"]))
+        for name in ("base-tooling", "tooling", "agent-tooling", "exploratory",
+                     "development", "security-testing", "networkwatch"):
+            # Build instructions (not comments) never reference website-only tools.
+            body = "\n".join(line for line in stages[name]["body"] if not line.startswith("#"))
+            for website_tool in ("website-node", "website-gitleaks", "PLAYWRIGHT_BROWSERS_PATH",
+                                 "playwright install", "/usr/local/bin/gitleaks"):
+                self.assertNotIn(website_tool, body)
+        body = "\n".join(stages["homelab-website"]["body"])
+        self.assertIn("USER agent", body)
+        self.assertIn("playwright@1.65.2", body)
+        self.assertIn("--with-deps --only-shell chromium", body)
+        self.assertNotIn("postgres", body)
+        self.assertNotIn("awscli", body)
+
+    def test_website_execute_attaches_only_its_provider_and_volume(self):
+        plan = sandbox.resolve(sandbox.load_profile("homelab-website"), name="dev")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sandbox.os.environ, {"XDG_RUNTIME_DIR": tmp}), \
+             patch.object(sandbox, "run", return_value=subprocess.CompletedProcess([], 0, stdout="")) as run, \
+             patch.object(sandbox, "exists", return_value=False), contextlib.redirect_stdout(io.StringIO()):
+            sandbox.execute(plan)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual([c for c in commands if c[:4] == ["openshell", "sandbox", "provider", "attach"]], [
+            ["openshell", "sandbox", "provider", "attach", plan["sandbox"], plan["provider"], "--wait"],
+        ])
+        self.assertEqual([c[-1] for c in commands if c[:3] == ["docker", "volume", "create"]],
+                         ["homelab-website-omp-data"])
+        self.assertIn(plan["build"], commands)
+        self.assertIn(plan["check"], commands)
+        self.assertIn(plan["create"], commands)
+
     def test_anthropic_exact_rule_in_both_policies(self):
         expected = {"name": "allow_api_anthropic_com_443",
                     "endpoints": [{"host": "api.anthropic.com", "port": 443}],
