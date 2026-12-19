@@ -1,30 +1,34 @@
-# Creating project profiles
+# Create a project profile
 
-Setup reads trusted local YAML from `profiles/<name>.yaml`. Each profile references a complete native OpenShell policy; there is no module composition, implicit merge or inherited NetworkWatch access.
+[All profiles](../README.md) · [Example profile](../profiles/exploratory.yaml) · [Example policy](../policies/exploratory.yaml)
 
-## New standalone project
+A **profile** selects an image, workspace, resources, provider and volumes. Its **policy** sets the sandbox's filesystem and network permissions.
+Each profile points to one complete policy. Setup runs the image checks you specify, so review configuration from other sources before using it.
 
-Copy the exploratory profile (e.g. to `profiles/python-lab.yaml`):
+## Start with a standalone project
 
-- Match `name` to the filename stem; choose a unique `name_prefix`, image tag and workspace.
-- For no GitHub access, retain `image.target: exploratory`, `offline: false` and `provider: null`.
-- Copy `policies/exploratory.yaml` to a separate project policy and update its explicit workspace path.
-- Set resources and optional volumes. Use new, project-specific Docker volume names and relative targets under the workspace (e.g. `.local` or `.omp`). Do not reuse another project's volumes or cover existing source or credentials.
-- Setup creates missing volumes with attachable labels; verify admission, ownership and writable paths on the gateway.
+[Prepare the host](../README.md#prepare-the-host), then copy the exploratory files from the repo root.
+Choose another name if either file already exists.
 
-The exploratory, development and homelab-website targets accept a workspace build argument. Use unique image tags so builds cannot replace another project's image. Export files and sessions before deleting a sandbox without named volumes; automatic workspace persistence and deletion commands are not implemented. Review all commands in a dry run before creation.
+```bash
+cp -i profiles/exploratory.yaml profiles/python-lab.yaml
+cp -i policies/exploratory.yaml policies/python-lab.yaml
+```
 
-## Repository-backed project
+Edit these fields in `profiles/python-lab.yaml`. Keep the remaining fields, including the image checks.
 
-Start with a standalone profile. Select `development` for the `GITHUB_TOKEN` credential helper, configure a dedicated least-privilege GitHub provider and add the intended repository's Git transport paths to its policy.
+| Field | Example value | Why |
+| --- | --- | --- |
+| `name` | `python-lab` | Must match the filename without `.yaml`. |
+| `name_prefix` | `python-lab` | With `--name first`, creates `python-lab-first`. |
+| `image.tag` | `openshell-python-lab:dev` | Prevents overwriting another project's image. |
+| `workspace` | `/sandbox/python-lab` | Sets the working directory and cache paths. |
+| `policy` | `policies/python-lab.yaml` | Selects your own copy of the policy. |
 
-Use NetworkWatch's GitHub rules as a template, replacing repository paths. Never reuse the NetworkWatch provider or grant all-repository access. Review provider scope and effective policy separately. Setup attaches only the named provider; it does not create providers, generate GitHub permissions, infer credential scopes or clone repositories.
+In `policies/python-lab.yaml`, replace `/sandbox/workspace/.omp` with `/sandbox/python-lab/.omp`.
+Keep `image.target: exploratory`, `provider: null` and `offline: false` for a connected sandbox without GitHub.
 
-The [Homelab website profile](homelab-website.md) is a dedicated repository-backed
-target with a different pinned Node toolchain and its own provider and policy.
-Do not reuse its provider, volume, policy or image tag for other projects.
-
-## Verification
+## Check the result
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -32,10 +36,19 @@ python3 -m unittest discover -s tests -v
 ./create-sandbox.sh --profile python-lab --name first --dry-run
 ```
 
-Offline tests cover parsing and command construction, not image builds or enforcement. On the gateway:
+Review the image tag, policy, workspace and mounts. To create the sandbox with a one-time resource override, run:
 
-- Verify NetworkWatch volume handoff, provider and PostgreSQL.
-- Create an exploratory sandbox concurrently. Verify writable workspace, working agent CLIs, no NetworkWatch volumes/providers, GitHub blocked unless separately authorized, and intended APIs reachable.
-- Check effective policy, expected Landlock mode, process identity and workdir.
+```bash
+./create-sandbox.sh --profile python-lab --name first --cpu 4 --memory 8Gi
+```
 
-The `security-testing` target requires `offline: true`, no provider or volumes, and the restricted policy. Profile overrides cannot make it connected. See [Security testing](security-testing.md).
+Use the printed entry command. Check `id`, `pwd` and `omp --version` inside.
+On the host, [inspect the effective policy and providers](operations.md#find-and-inspect-a-sandbox).
+A dry run checks the planned commands. Only the running gateway can demonstrate enforcement.
+
+## Add only what the project needs
+
+- **Private repository.** Select the `development` target for the Git credential helper. Add a [dedicated provider](github.md) and copy only the relevant Git transport rules from the [NetworkWatch policy](../policies/networkwatch.yaml), replacing its repository paths. Setup attaches the provider. Clone the project yourself inside the sandbox.
+- **Persistent data.** Use unique Docker volume names with relative targets such as `.omp`. Avoid covering source files or sharing credentials across projects. Setup creates missing volumes with attachment labels. Check gateway admission and verify the agent can write to each mount.
+- **Different tools.** See the [website example](homelab-website.md). The [setup script](../scripts/sandbox.py) passes `SANDBOX_WORKSPACE` to the exploratory, development and homelab-website targets.
+- **Offline testing.** Follow the [security-testing guide](security-testing.md). This target requires its restricted policy, `offline: true`, no provider and no volumes.
