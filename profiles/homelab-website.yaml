@@ -1,6 +1,6 @@
 version: 1
 name: homelab-website
-name_prefix: openshell-homelab-website
+name_prefix: homelab-web
 naming: name
 image:
   tag: openshell-homelab-website:dev

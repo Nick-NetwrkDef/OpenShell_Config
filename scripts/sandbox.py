@@ -176,7 +176,7 @@ def resolve(profile, *, number=None, name=None, cpu=None, memory=None, root=ROOT
             name = input("New sandbox name: ")
         suffix = match(name, SLUG, "sandbox name")
     sandbox = f'{profile["name_prefix"]}-{suffix}'
-    if len(sandbox) > 63:
+    if len(sandbox) > 19:
         raise ConfigError("Sandbox name must be at most 63 characters")
     cpu = positive_int(cpu if cpu is not None else profile["resources"]["cpu"], "CPU")
     memory = match(memory if memory is not None else profile["resources"]["memory"], MEMORY, "memory")
