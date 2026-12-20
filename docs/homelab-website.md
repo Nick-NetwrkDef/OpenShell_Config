@@ -56,7 +56,7 @@ npm run dev -- --host 127.0.0.1 --port 4321 --background
 **In a second host terminal**, forward the sandbox port and verify the page responds.
 
 ```bash
-export SANDBOX=openshell-homelab-website-dev
+export SANDBOX=homelab-website-dev
 openshell forward start 4321 "$SANDBOX" -d
 openshell forward list
 curl --fail http://127.0.0.1:4321/
