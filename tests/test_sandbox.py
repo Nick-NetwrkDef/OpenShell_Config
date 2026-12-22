@@ -2,6 +2,8 @@ import contextlib
 import copy
 import io
 import json
+import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -20,6 +22,8 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual(plan["provider"], "networkwatch-github-rw")
         self.assertEqual(plan["build"][4:7], ["networkwatch", "-t", "openshell-networkwatch:dev"])
         self.assertIn("postgres --version", plan["check"][-1])
+        self.assertIn("git config --system --get credential.https://github.com/Nick-NetwrkDef/NetworkWatch.git.helper",
+                      plan["check"][-1])
         self.assertEqual(plan["create"], [
             "openshell", "sandbox", "create", "--name", "networkwatch-10",
             "--from", "openshell-networkwatch:dev", "--cpu", "3", "--memory", "6Gi",
@@ -32,6 +36,52 @@ class SandboxTests(unittest.TestCase):
                 {"type": "volume", "source": "networkwatch-omp-data", "target": "/sandbox/NetworkWatch/.omp", "read_only": False},
             ]}}), "--detach", "--", "sleep", "infinity",
         ])
+
+    def test_networkwatch_git_helper_survives_home_change(self):
+        url = "https://github.com/Nick-NetwrkDef/NetworkWatch.git"
+        dockerfile = (sandbox.ROOT / "Dockerfile").read_text()
+        stage = dockerfile.split("FROM agent-tooling AS networkwatch\n", 1)[1]
+        logical_lines = stage.replace('\\\n', " ").splitlines()
+        command = next(line for line in logical_lines if line.startswith("RUN git config --system "))
+        self.assertLess(stage.index("RUN git config --system"), stage.index("USER agent"))
+        self.assertNotIn("git config --global", stage)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_home, runtime_home = root / "build-home", root / "runtime-home"
+            build_home.mkdir()
+            runtime_home.mkdir()
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": str(build_home),
+                "XDG_CONFIG_HOME": str(build_home / ".config"),
+                "GIT_CONFIG_SYSTEM": str(root / "gitconfig"),
+                "GIT_TERMINAL_PROMPT": "0",
+                "LANG": "C",
+            }
+            subprocess.run(shlex.split(command)[1:], env=env, cwd=root, check=True)
+            env.update(HOME=str(runtime_home), XDG_CONFIG_HOME=str(runtime_home / ".config"),
+                       GITHUB_TOKEN="synthetic-test-placeholder")
+
+            def fill(target, current_env):
+                return subprocess.run(["git", "credential", "fill"],
+                                      input=f"url={target}\n\n", text=True,
+                                      env=current_env, cwd=root, capture_output=True)
+
+            result = fill(url, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("username=x-access-token", result.stdout)
+            self.assertIn("password=synthetic-test-placeholder", result.stdout)
+            self.assertNotIn("synthetic-test-placeholder", (root / "gitconfig").read_text())
+            for other_url in ("https://github.com/Nick-NetwrkDef/Homelab-Website.git",
+                              "https://example.com/Nick-NetwrkDef/NetworkWatch.git"):
+                with self.subTest(url=other_url):
+                    result = fill(other_url, env)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn("synthetic-test-placeholder", result.stdout)
+            env.pop("GITHUB_TOKEN")
+            result = fill(url, env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("password=", result.stdout)
 
     def test_sandbox_name_length_boundary(self):
         for path in sorted((sandbox.ROOT / "profiles").glob("*.yaml")):

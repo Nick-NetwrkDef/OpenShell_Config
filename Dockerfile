@@ -172,6 +172,11 @@ RUN set -eux; \
 # Make PostgreSQL administration commands available to the agent
 ENV PATH="/usr/lib/postgresql/18/bin:${PATH}"
 
+# Configure Git before switching users so a gateway-provided HOME does not
+# hide the helper. The provider supplies the credential at request time.
+RUN git config --system 'credential.https://github.com/Nick-NetwrkDef/NetworkWatch.git.helper' \
+    '!f() { if [ "$1" = get ] && [ -n "${GITHUB_TOKEN:-}" ]; then printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; fi; }; f'
+
 USER agent
 
 # Keep agent configuration separate from project files
@@ -188,7 +193,3 @@ RUN mkdir -p /sandbox/NetworkWatch/.omp/agent \
 ENV AWS_DEFAULT_REGION=us-east-2 AWS_EC2_METADATA_DISABLED=true
 
 WORKDIR /sandbox/NetworkWatch
-
-# Configure Git to use the OpenShell GitHub credential
-RUN git config --global 'credential.https://github.com.helper' \
-    '!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; fi; }; f'
