@@ -20,7 +20,7 @@ Edit these fields in `profiles/python-lab.yaml`. Keep the remaining fields, incl
 | Field | Example value | Why |
 | --- | --- | --- |
 | `name` | `python-lab` | Must match the filename without `.yaml`. |
-| `name_prefix` | `python-lab` | With `--name first`, creates `python-lab-first`. |
+| `name_prefix` | `python-lab` | With `--name first`, creates `python-lab-first`. The full name, including the hyphen and suffix, must be at most 19 characters. |
 | `image.tag` | `openshell-python-lab:dev` | Prevents overwriting another project's image. |
 | `workspace` | `/sandbox/python-lab` | Sets the working directory and cache paths. |
 | `policy` | `policies/python-lab.yaml` | Selects your own copy of the policy. |

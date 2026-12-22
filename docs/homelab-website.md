@@ -26,7 +26,7 @@ Review the printed provider list and effective policy before entering. Expect we
 npm downloads and audits, and read-only Sigstore metadata. Stop if the provider adds unrelated access.
 
 ```bash
-export SANDBOX=openshell-homelab-website-dev
+export SANDBOX=homelab-web-dev
 openshell sandbox exec -n "$SANDBOX" --tty -- /bin/bash -l
 ```
 
@@ -56,7 +56,7 @@ npm run dev -- --host 127.0.0.1 --port 4321 --background
 **In a second host terminal**, forward the sandbox port and verify the page responds.
 
 ```bash
-export SANDBOX=homelab-website-dev
+export SANDBOX=homelab-web-dev
 openshell forward start 4321 "$SANDBOX" -d
 openshell forward list
 curl --fail http://127.0.0.1:4321/

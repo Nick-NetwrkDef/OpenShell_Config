@@ -16,6 +16,8 @@ except ImportError:
     sys.exit("PyYAML is required on the host (Ubuntu/Debian: sudo apt-get install python3-yaml).")
 
 ROOT = Path(__file__).resolve().parents[1]
+# OpenShell reserves space for workspace and service names in routed hostnames.
+MAX_SANDBOX_NAME_LENGTH = 19
 SLUG = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\Z")
 NUMBER = re.compile(r"[1-9][0-9]*\Z")
 MEMORY = re.compile(r"[1-9][0-9]*(?:Mi|Gi)\Z")
@@ -176,8 +178,8 @@ def resolve(profile, *, number=None, name=None, cpu=None, memory=None, root=ROOT
             name = input("New sandbox name: ")
         suffix = match(name, SLUG, "sandbox name")
     sandbox = f'{profile["name_prefix"]}-{suffix}'
-    if len(sandbox) > 19:
-        raise ConfigError("Sandbox name must be at most 63 characters")
+    if len(sandbox) > MAX_SANDBOX_NAME_LENGTH:
+        raise ConfigError(f"Sandbox name must be at most {MAX_SANDBOX_NAME_LENGTH} characters (including prefix)")
     cpu = positive_int(cpu if cpu is not None else profile["resources"]["cpu"], "CPU")
     memory = match(memory if memory is not None else profile["resources"]["memory"], MEMORY, "memory")
     workspace = profile["workspace"]

@@ -1,6 +1,6 @@
 version: 1
 name: networkwatch
-name_prefix: openshell-networkwatch
+name_prefix: networkwatch
 naming: number
 image:
   tag: openshell-networkwatch:dev

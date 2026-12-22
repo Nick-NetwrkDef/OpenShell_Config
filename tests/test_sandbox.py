@@ -16,12 +16,12 @@ import sandbox
 class SandboxTests(unittest.TestCase):
     def test_networkwatch_compatibility(self):
         plan = sandbox.resolve(sandbox.load_profile("networkwatch"), number="10")
-        self.assertEqual(plan["sandbox"], "openshell-networkwatch-10")
+        self.assertEqual(plan["sandbox"], "networkwatch-10")
         self.assertEqual(plan["provider"], "networkwatch-github-rw")
         self.assertEqual(plan["build"][4:7], ["networkwatch", "-t", "openshell-networkwatch:dev"])
         self.assertIn("postgres --version", plan["check"][-1])
         self.assertEqual(plan["create"], [
-            "openshell", "sandbox", "create", "--name", "openshell-networkwatch-10",
+            "openshell", "sandbox", "create", "--name", "networkwatch-10",
             "--from", "openshell-networkwatch:dev", "--cpu", "3", "--memory", "6Gi",
             "--policy", str(sandbox.ROOT / "policies/networkwatch.yaml"),
             "--env", "XDG_DATA_HOME=/sandbox/NetworkWatch/.local/share",
@@ -32,6 +32,37 @@ class SandboxTests(unittest.TestCase):
                 {"type": "volume", "source": "networkwatch-omp-data", "target": "/sandbox/NetworkWatch/.omp", "read_only": False},
             ]}}), "--detach", "--", "sleep", "infinity",
         ])
+
+    def test_sandbox_name_length_boundary(self):
+        for path in sorted((sandbox.ROOT / "profiles").glob("*.yaml")):
+            profile = sandbox.load_profile(path.stem)
+            argument = profile["naming"]
+            char = "1" if argument == "number" else "a"
+            max_suffix = 19 - len(profile["name_prefix"]) - 1
+            with self.subTest(profile=path.stem, length=19):
+                plan = sandbox.resolve(profile, **{argument: char * max_suffix})
+                self.assertEqual(len(plan["sandbox"]), 19)
+                self.assertEqual(plan["create"][plan["create"].index("--name") + 1],
+                                 plan["sandbox"])
+            with self.subTest(profile=path.stem, length=20):
+                with self.assertRaisesRegex(sandbox.ConfigError, "at most 19 characters"):
+                    sandbox.resolve(profile, **{argument: char * (max_suffix + 1)})
+
+    def test_documented_profiles_dry_run(self):
+        for profile, argument, expected in (
+            ("networkwatch", ["--number", "12"], "networkwatch-12"),
+            ("exploratory", ["--name", "first"], "explore-first"),
+            ("homelab-website", ["--name", "dev"], "homelab-web-dev"),
+            ("security-testing", ["--name", "lab"], "security-test-lab"),
+        ):
+            with self.subTest(profile=profile), \
+                 patch.object(sys, "argv", ["sandbox.py", "--profile", profile, *argument, "--dry-run"]), \
+                 patch.object(sandbox, "execute") as execute, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(sandbox.main(), 0)
+                execute.assert_not_called()
+                plan = json.loads(out.getvalue())
+                self.assertEqual(plan["sandbox"], expected)
+                self.assertEqual(plan["create"][plan["create"].index("--name") + 1], expected)
 
     def test_exploratory_isolation(self):
         plan = sandbox.resolve(sandbox.load_profile("exploratory"), name="python-lab", cpu=4, memory="8Gi")
@@ -51,7 +82,7 @@ class SandboxTests(unittest.TestCase):
     def test_homelab_website_plan_is_project_specific(self):
         profile = sandbox.load_profile("homelab-website")
         plan = sandbox.resolve(profile, name="dev")
-        self.assertEqual(plan["sandbox"], "openshell-homelab-website-dev")
+        self.assertEqual(plan["sandbox"], "homelab-web-dev")
         self.assertEqual(plan["workspace"], "/sandbox/Homelab-Website")
         self.assertEqual(plan["provider"], "homelab-website-github-rw")
         self.assertFalse(plan["offline"])
@@ -287,7 +318,7 @@ class SandboxTests(unittest.TestCase):
              patch.object(sandbox, "execute") as execute, contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(sandbox.main(), 0)
             execute.assert_not_called()
-            self.assertEqual(json.loads(out.getvalue())["sandbox"], "openshell-networkwatch-9")
+            self.assertEqual(json.loads(out.getvalue())["sandbox"], "networkwatch-9")
 
     def test_exploratory_execute_skips_provider_and_volumes(self):
         plan = sandbox.resolve(sandbox.load_profile("exploratory"), name="lab")

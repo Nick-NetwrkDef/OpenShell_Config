@@ -16,13 +16,13 @@ openshell policy get --global --full
 Do not proceed if the global policy is permissive or unknown. Changing it can affect other workloads. Global policy can override the sandbox policy. Never attach providers or approve network requests for this profile.
 
 ```bash
-./create-sandbox.sh --profile security-testing --name local-lab --dry-run
+./create-sandbox.sh --profile security-testing --name lab --dry-run
 ```
 
 Confirm that the plan has no provider or mounts and uses the security-testing policy. Then create the sandbox.
 
 ```bash
-./create-sandbox.sh --profile security-testing --name local-lab
+./create-sandbox.sh --profile security-testing --name lab
 ```
 
 Setup checks the JSON effective policy and withholds entry commands if verification fails. On failure, do not enter or load inputs. Inspect and retire the sandbox or correct its policy first.
@@ -30,7 +30,7 @@ Setup checks the JSON effective policy and withholds entry commands if verificat
 ## Verify on the gateway
 
 ```bash
-SANDBOX=security-test-local-lab
+SANDBOX=security-test-lab
 openshell sandbox get "$SANDBOX"
 openshell sandbox provider list "$SANDBOX"
 openshell policy list "$SANDBOX"
