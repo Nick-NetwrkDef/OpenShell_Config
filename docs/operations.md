@@ -76,7 +76,18 @@ For future sandboxes, put reviewed changes in the matching project YAML. See [Op
 
 ## Git authentication
 
-Both project images configure a Git credential helper. If a reused image lacks the helper, restore it **inside the project sandbox**.
+NetworkWatch configures its repository-specific Git credential helper in system configuration, independent of `HOME`. Older NetworkWatch images configured it under the build-time home directory; the gateway may change the runtime home.
+
+If an older NetworkWatch sandbox cannot authenticate, restore the helper **inside that sandbox** without recreating it.
+
+```bash
+git config --global 'credential.https://github.com/Nick-NetwrkDef/NetworkWatch.git.helper' \
+  '!f() { if [ "$1" = get ] && [ -n "${GITHUB_TOKEN:-}" ]; then printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; fi; }; f'
+
+GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/Nick-NetwrkDef/NetworkWatch.git HEAD
+```
+
+For the website and generic development images, restore a missing helper inside the corresponding sandbox:
 
 ```bash
 git config --global 'credential.https://github.com.helper' \
@@ -181,20 +192,21 @@ if ! mountpoint -q "$HOME/sandbox-workspace"; then
 fi
 ```
 
-In VS Code, select File > Open Folder and open `~/sandbox-workspace/project` or the relevant worktree. For exploratory, open `~/sandbox-workspace` directly.
+In VS Code, select File > Open Folder and open `~/sandbox-workspace/NetworkWatch` for NetworkWatch or `~/sandbox-workspace/project` for the website. For exploratory, open `~/sandbox-workspace` directly.
 
 ### Git dubious ownership through SSHFS
 
 Test Git from the trusted checkout on the host:
 
 ```bash
-git -C "$HOME/sandbox-workspace/project" status
+REPO_DIR="$HOME/sandbox-workspace/NetworkWatch" # for the website, use "$HOME/sandbox-workspace/project"
+git -C "$REPO_DIR" status
 ```
 
 Only if Git reports dubious ownership, allow the specific reviewed checkout:
 
 ```bash
-git config --global --add safe.directory "$HOME/sandbox-workspace/project"
+git config --global --add safe.directory "$REPO_DIR"
 ```
 
 Add other specific, trusted worktrees only as needed. To unmount:

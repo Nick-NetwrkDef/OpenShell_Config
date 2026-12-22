@@ -32,19 +32,18 @@ openshell sandbox exec -n "$SANDBOX" --tty -- /bin/bash -l
 
 ## Clone inside the sandbox
 
-Check that both mounts are writable. Clone into a subdirectory so the repository stays separate from agent data.
+Check that both mounts are writable. Clone into the `NetworkWatch` subdirectory so the repository stays separate from agent data.
 
 ```bash
 cd /sandbox/NetworkWatch
 id
 test -w .omp && test -w .local && echo "Both mounts are writable"
-git clone https://github.com/Nick-NetwrkDef/NetworkWatch.git project
-cd project
-git status --short --branch
+git clone https://github.com/Nick-NetwrkDef/NetworkWatch.git NetworkWatch &&
+  cd NetworkWatch && git status --short --branch
 ```
 
-On later visits, go straight to `/sandbox/NetworkWatch/project` and run `omp`.
-The image sets `HOME=/home/agent`, and the gateway may change it. [Check where OMP writes sessions](operations.md#check-omp-storage) before relying on persistence.
+On later visits, go straight to `/sandbox/NetworkWatch/NetworkWatch` and run `omp`.
+The image configures Git's credential helper in system configuration so it works even if the gateway changes `HOME` from `/home/agent`. [Check where OMP writes sessions](operations.md#check-omp-storage) before relying on persistence.
 
 ## Optional local PostgreSQL database
 

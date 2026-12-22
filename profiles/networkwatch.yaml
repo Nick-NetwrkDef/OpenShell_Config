@@ -5,7 +5,14 @@ naming: number
 image:
   tag: openshell-networkwatch:dev
   target: networkwatch
-  checks: [id agent, node --version, python3 --version, git --version, omp --version, postgres --version]
+  checks:
+    - id agent
+    - node --version
+    - python3 --version
+    - git --version
+    - omp --version
+    - postgres --version
+    - bash -c 'git config --system --get credential.https://github.com/Nick-NetwrkDef/NetworkWatch.git.helper >/dev/null'
 workspace: /sandbox/NetworkWatch
 resources:
   cpu: 3
