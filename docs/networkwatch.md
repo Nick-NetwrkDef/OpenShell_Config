@@ -8,7 +8,7 @@ The default allocation is 3 CPUs and 6 GiB.
 ## Create and enter on the host
 
 [Prepare the host](../README.md#prepare-the-host) and check that the [GitHub provider](github.md)
-`networkwatch-github-rw` exists in your OpenShell workspace. Use an unused sandbox number.
+`networkwatch-github-rw` exists in your OpenShell workspace. Use an unused sandbox number. New sandboxes use the shorter `networkwatch-<number>` name to fit OpenShell's 19-character limit. Existing sandboxes keep their original names.
 
 ```bash
 openshell sandbox list
@@ -26,7 +26,7 @@ Setup builds and checks `openshell-networkwatch:dev`, starts the sandbox and att
 Check that the provider and GitHub paths in the printed policy match NetworkWatch. If attachment fails, [resume at that step](github.md#recover-a-failed-attachment).
 
 ```bash
-export SANDBOX=openshell-networkwatch-10
+export SANDBOX=networkwatch-10
 openshell sandbox exec -n "$SANDBOX" --tty -- /bin/bash -l
 ```
 
