@@ -108,6 +108,29 @@ network_policies:
         port: 443
         protocol: rest
         enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /**
+          - allow:
+              method: HEAD
+              path: /**
+          - allow:
+              method: OPTIONS
+              path: /**
+          # npm audit sends package names and versions to the bulk advisory endpoint.
+          - allow:
+              method: POST
+              path: /-/npm/v1/security/advisories/bulk
+    binaries:
+      - path: /usr/bin/node
+  npm_signature_trust:
+    name: npm_signature_trust
+    endpoints:
+      - host: tuf-repo-cdn.sigstore.dev
+        port: 443
+        protocol: rest
+        enforcement: enforce
         access: read-only
     binaries:
       - path: /usr/bin/node
