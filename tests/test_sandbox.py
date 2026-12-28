@@ -37,6 +37,25 @@ class SandboxTests(unittest.TestCase):
             ]}}), "--detach", "--", "sleep", "infinity",
         ])
 
+    def test_networkwatch_npm_verification_is_scoped(self):
+        policy = sandbox.read_yaml(sandbox.ROOT / "policies/networkwatch.yaml")
+        network = policy["network_policies"]
+        for key in ("npm_registry", "npm_signature_trust"):
+            self.assertEqual(network[key]["binaries"], [{"path": "/usr/bin/node"}])
+        self.assertEqual(network["npm_registry"]["endpoints"], [{
+            "host": "registry.npmjs.org", "port": 443, "protocol": "rest", "enforcement": "enforce",
+            "rules": [
+                {"allow": {"method": "GET", "path": "/**"}},
+                {"allow": {"method": "HEAD", "path": "/**"}},
+                {"allow": {"method": "OPTIONS", "path": "/**"}},
+                {"allow": {"method": "POST", "path": "/-/npm/v1/security/advisories/bulk"}},
+            ],
+        }])
+        self.assertEqual(network["npm_signature_trust"]["endpoints"], [{
+            "host": "tuf-repo-cdn.sigstore.dev", "port": 443, "protocol": "rest",
+            "enforcement": "enforce", "access": "read-only",
+        }])
+
     def test_networkwatch_git_helper_survives_home_change(self):
         url = "https://github.com/Nick-NetwrkDef/NetworkWatch.git"
         dockerfile = (sandbox.ROOT / "Dockerfile").read_text()
